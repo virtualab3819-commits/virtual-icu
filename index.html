@@ -1,0 +1,2194 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仮想ICU パイロット版</title>
+<style>
+  :root { --bg:#05080c; --panel:#0d141c; --line:#1d2a36; --text:#d8e2ec; --muted:#7f93a6;
+          --hr:#3ddc84; --abp:#ff5a5a; --spo2:#38c8ff; --cvp:#ffd23f; --rr:#f5f5f5; --lab:#c39bff;
+          --alarm:#7a1010; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,"Hiragino Sans",Arial,sans-serif; }
+  /* ---- 患者バナー（電子カルテの患者ヘッダーの形） ---- */
+  header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:stretch; padding:6px 12px; background:#e9f0f6; color:#1c2a36; border-bottom:3px solid #2c6fd1; }
+  .ehr-app { display:flex; flex-direction:column; justify-content:center; padding-right:10px; border-right:1px solid #c3d0db; }
+  .ehr-app b { font-size:17px; color:#17406e; } .ehr-app small { font-size:10px; color:#5b6b79; }
+  .ehr-pt { display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; }
+  .ehr-pt .f { background:#fff; border:1px solid #c3d0db; border-radius:4px; padding:2px 9px 3px; display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  .ehr-pt .f label { font-size:10px; color:#5b6b79; line-height:1.3; } .ehr-pt .f b { font-size:14px; font-weight:700; white-space:nowrap; }
+  .ehr-pt .f em { font-style:normal; font-size:10px; font-weight:700; color:#b0452a; }
+  .ehr-pt .f.id { border-left:5px solid #2c6fd1; } .ehr-pt .f.id b { font-size:16px; }
+  #clock { font-variant-numeric:tabular-nums; font-size:17px !important; color:#17406e; }
+  .ehr-side { display:flex; flex-basis:100%; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+  .ehr-btn { display:flex; gap:5px; flex-wrap:wrap; }
+  header button { background:#fff; color:#1c2a36; border:1px solid #9fb2c3; font-size:12px; padding:4px 9px; }
+  header button:hover { background:#dbe7f2; } header button.on { border-color:#2c6fd1; color:#17406e; background:#d6e6fb; }
+  .ehr-sys { display:flex; gap:10px; font-size:11px; color:#5b6b79; flex-wrap:wrap; justify-content:flex-end; }
+  header .sub { color:#5b6b79; font-size:11px; }
+  #conn { font-size:11px; color:#2f7a52; }
+  /* ---- カルテ欄（白地に罫線の表） ---- */
+  #karte { margin-top:8px; background:#f5f8fb; color:#1c2a36; border:1px solid #9fb2c3; border-radius:6px; overflow:hidden; }
+  .ktabs { display:flex; gap:2px; align-items:flex-end; background:#d5e1ec; padding:5px 8px 0; border-bottom:2px solid #2c6fd1; }
+  .ktabs button { background:#eef3f8; color:#3b4c5c; border:1px solid #9fb2c3; border-bottom:none; border-radius:6px 6px 0 0; padding:5px 14px; font-size:13px; }
+  .ktabs button:hover { background:#fff; } .ktabs button.on { background:#2c6fd1; color:#fff; border-color:#2c6fd1; font-weight:700; }
+  .kinfo { margin-left:auto; font-size:11px; color:#5b6b79; padding-bottom:5px; }
+  .kbody { padding:8px; overflow:auto; max-height:46vh; }
+  table.kt { border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; width:100%; background:#fff; }
+  table.kt th, table.kt td { border:1px solid #c3d0db; padding:3px 6px; text-align:center; white-space:nowrap; }
+  table.kt thead th { background:#dfe9f2; color:#17406e; font-weight:700; position:sticky; top:0; }
+  table.kt th.rh { text-align:left; background:#eef3f8; color:#1c2a36; font-weight:600; position:sticky; left:0; min-width:118px; }
+  table.kt th.rh small { color:#5b6b79; font-weight:400; }
+  table.kt td.now, table.kt th.now { background:#fff8dc; } table.kt thead th.now { background:#ffe9a8; }
+  table.kt td.abn { color:#b0261c; font-weight:700; background:#fdecea; } table.kt td.abn.now { background:#fbdcd8; }
+  table.kt td.ok { color:#1c2a36; } table.kt tr.grp th.rh { border-top:2px solid #9fb2c3; } table.kt tr.grp td { border-top:2px solid #9fb2c3; }
+  table.kt td.l { text-align:left; white-space:normal; } table.kt td.ev { padding:2px 3px; }
+  .evc { display:inline-block; font-size:10.5px; font-weight:700; border-radius:3px; padding:0 4px; margin:1px; color:#fff; }
+  .evc.abx { background:#1f8a4c; } .evc.fl { background:#1f7fa8; } .evc.auto { background:#b8860b; } .evc.ne { background:#c2571a; } .evc.ai { background:#2c6fd1; }
+  .who { } .wtag { display:inline-block; font-size:11px; font-weight:700; border-radius:3px; padding:0 6px; color:#fff; white-space:nowrap; }
+  .wtag.dr { background:#4b5d6e; } .wtag.ai { background:#2c6fd1; } .wtag.fl { background:#12838a; } .wtag.lab { background:#7b4bb3; } .wtag.sys { background:#8a96a1; }
+  .hflag { color:#b0261c; font-weight:800; }
+  #karte canvas { background:#0d141c; }
+  #karte .charts { margin-top:0; }
+  /* ---- 範囲バー（値が目標の範囲のどこにあるか） ---- */
+  .rb { position:relative; height:7px; border-radius:4px; background:#22313f; margin-top:4px; }
+  .rb .z { position:absolute; top:0; bottom:0; background:#2f8f5c; border-radius:4px; opacity:.85; }
+  .rb .m { position:absolute; top:-3px; width:4px; height:13px; margin-left:-2px; border-radius:2px; background:#fff; box-shadow:0 0 0 1.5px #05080c; transition:left .8s; }
+  .rb.out .m { background:#ff5a5a; }
+  .goal .gp { display:block; height:4px; border-radius:2px; background:#22313f; margin-top:3px; overflow:hidden; }
+  .goal .gp > b { display:block; overflow:visible; height:100%; background:#7f93a6; transition:width .8s; } .goal.done .gp > b { background:#3ddc84; } .goal.bad .gp > b { background:#ff5a5a; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 400px; gap:12px; padding:12px 16px; }
+  .tiles { display:grid; grid-template-columns: repeat(auto-fill, minmax(168px,1fr)); gap:8px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:7px 10px; min-height:78px; }
+  .tile .lbl { font-size:12px; color:var(--muted); display:flex; justify-content:space-between; }
+  .tile .val { font-size:34px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .tile .val small { font-size:16px; font-weight:400; }
+  .tile.alarm { background:var(--alarm); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { background:var(--panel); } }
+  .c-hr .val{color:var(--hr)} .c-abp .val{color:var(--abp)} .c-spo2 .val{color:var(--spo2)}
+  .c-cvp .val{color:var(--cvp)} .c-rr .val{color:var(--rr)} .c-lab .val{color:var(--lab)}
+  .art { font-size:11px; color:#ffb347; }
+  .charts { margin-top:8px; display:grid; gap:8px; }
+  canvas { width:100%; height:120px; background:var(--panel); border:1px solid var(--line); border-radius:6px; display:block; }
+  aside { display:flex; flex-direction:column; gap:10px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; }
+  .box h2 { font-size:13px; margin:0 0 8px; color:var(--muted); font-weight:600; }
+  .row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:6px; }
+  button, input, select { background:#16212c; color:var(--text); border:1px solid #2a3b4b; border-radius:4px; padding:6px 8px; font-size:13px; }
+  button { cursor:pointer; } button:hover { background:#1f2e3d; } button.on { border-color:var(--spo2); color:var(--spo2); }
+  input { width:80px; }
+  dl { display:grid; grid-template-columns: auto 1fr; gap:3px 10px; margin:0; font-size:13px; font-variant-numeric:tabular-nums; }
+  dt { color:var(--muted); } dd { margin:0; text-align:right; }
+  #log { font-size:12px; max-height:200px; overflow:auto; margin:0; padding-left:16px; color:var(--muted); }
+  footer { color:var(--muted); font-size:11px; padding:0 16px 14px; }
+  #cds .meta { font-size:11px; color:var(--muted); margin-bottom:6px; }
+  #cds .assess { font-size:13px; margin:6px 0; line-height:1.5; }
+  #cds ul { margin:4px 0 6px; padding-left:18px; font-size:13px; line-height:1.45; }
+  #cds li { margin-bottom:5px; }
+  #cds .why { color:var(--muted); font-size:12px; display:block; }
+  .badge { display:inline-block; font-size:11px; padding:0 5px; border-radius:3px; margin-right:4px; border:1px solid #2a3b4b; }
+  .u-now { border-color:var(--abp); color:var(--abp); } .u-within_1h { border-color:var(--cvp); color:var(--cvp); }
+  .u-consider { color:var(--muted); }
+  .sscg { color:var(--spo2); font-size:11px; cursor:help; }
+  .err { color:var(--abp); font-size:12px; }
+  button.kill { border-color:var(--abp); color:#fff; background:#5a1010; font-weight:600; }
+  button.kill:hover { background:#7a1010; }
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; max-width:560px; line-height:1.6; font-size:14px; }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+
+  button.primary { background:#1d4f8f; border-color:#3a78c9; color:#fff; font-weight:600; padding:8px 18px; font-size:14px; }
+  button.primary:hover { background:#2560a8; }
+  #toasts { position:fixed; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:380px; }
+  .toast { background:#16212c; border:1px solid #2a3b4b; border-left:4px solid var(--spo2); padding:8px 12px; border-radius:6px;
+           font-size:13px; line-height:1.45; box-shadow:0 4px 16px rgba(0,0,0,.4); animation: tin .2s ease-out; }
+  .toast.warn { border-left-color:var(--cvp); } .toast.err { border-left-color:var(--abp); }
+  @keyframes tin { from { opacity:0; transform:translateY(8px); } }
+  #banner { display:none; padding:10px 16px; background:#2a2410; color:#ffe9a8; border-bottom:1px solid #5a4a10; font-size:14px;
+            align-items:center; gap:12px; }
+  .fs { margin:12px 0; } .fs .t { color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .opt { display:flex; gap:8px; flex-wrap:wrap; }
+  .opt label { border:1px solid #2a3b4b; border-radius:6px; padding:8px 10px; cursor:pointer; font-size:13px; line-height:1.4; }
+  .opt label.sel { border-color:var(--spo2); background:#12202c; }
+  .opt label.dis { opacity:.45; cursor:not-allowed; }
+  .opt input { width:auto; margin:0 6px 0 0; }
+  .opt small { color:var(--muted); display:block; font-size:11px; }
+  kbd { border:1px solid #2a3b4b; border-bottom-width:2px; border-radius:3px; padding:0 5px; font-size:12px; font-family:inherit; }
+  table.sum { width:100%; border-collapse:collapse; font-size:13px; margin:6px 0 10px; }
+  table.sum td { padding:5px 6px; border-bottom:1px solid var(--line); }
+  table.sum td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  .tile { cursor:help; }
+  /* ---- AIアシスタントの会話欄 ---- */
+  #assist { border-color:#2a4a6b; }
+  .assist-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .assist-head h2 { margin:0; color:#cfe3ff; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .assist-head .sub { font-size:11px; }
+  .assist-head .sp { flex:1; }
+  #chat { display:flex; flex-direction:column; gap:10px; max-height:max(260px, calc(100vh - 450px)); overflow:auto; padding-right:4px; scroll-behavior:smooth; }
+  .msg { display:flex; gap:8px; align-items:flex-start; animation: slidein .35s ease-out; }
+  @keyframes slidein { from { opacity:.35; transform:translateY(10px); } }
+  .avatar { width:40px; height:40px; flex:none; }
+  .bubble { background:#111b25; border:1px solid #24384b; border-radius:4px 12px 12px 12px; padding:8px 10px; font-size:13px; line-height:1.55; flex:1; min-width:0; }
+  .msg.fluid .bubble { border-color:#4e4418; background:#17150c; } .msg.alert .bubble { border-color:var(--abp); background:#241010; }
+  .who { font-size:12px; font-weight:700; color:#8fc3ff; margin-bottom:2px; } .msg.fluid .who { color:#ffd970; } .msg.alert .who { color:#ff9a9a; }
+  .who small { color:var(--muted); font-weight:400; margin-left:6px; }
+  .say { margin:2px 0 6px; }
+  .rec { border-top:1px solid #22313f; padding:6px 0 4px; }
+  .rec .why { color:var(--muted); font-size:12px; display:block; }
+  .rec .act, .fact { margin-top:5px; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .rec button.go, .fact button.go { background:#1d4f8f; border-color:#3a78c9; color:#fff; font-weight:600; }
+  .rec.featured { background:#132a40; border:1px solid #2f5f8f; border-radius:8px; padding:8px; margin:4px 0; }
+  .done { color:#7be0a6; font-size:12px; font-weight:600; } .ng { color:#ff9a9a; font-size:12px; font-weight:600; }
+  .follow { margin-top:6px; padding:6px 8px; background:#0c151d; border-left:3px solid #3ddc84; border-radius:0 6px 6px 0; font-size:12px; }
+  .follow.bad { border-left-color:var(--abp); } .follow.neutral { border-left-color:#7f93a6; }
+  .prog { height:7px; background:#22313f; border-radius:4px; overflow:hidden; margin:4px 0; }
+  .prog > i { display:block; height:100%; background:#ffd23f; width:0; transition: width .8s linear; }
+  .thinking .dots i { display:inline-block; width:6px; height:6px; margin:0 2px; border-radius:50%; background:#8fc3ff; animation: dot 1.2s infinite; }
+  .thinking .dots i:nth-child(2) { animation-delay:.2s; } .thinking .dots i:nth-child(3) { animation-delay:.4s; }
+  @keyframes dot { 0%,80%,100% { opacity:.25; } 40% { opacity:1; } }
+  .cd { font-variant-numeric:tabular-nums; color:#ffd970; font-weight:700; }
+  details.box > summary { cursor:pointer; font-size:13px; color:var(--muted); font-weight:600; margin-bottom:4px; }
+  /* ---- ベッドサイドの絵 ---- */
+  #bed { padding:6px; } #bedsvg { width:100%; display:block; max-height:42vh; }
+  #bedsvg text { font-family:-apple-system,"Hiragino Sans",Arial,sans-serif; }
+  #bedsvg .bl { font-size:10px; fill:#b9c7d4; } #bedsvg .bs { font-size:9px; fill:#b9c7d4; } #bedsvg .bm { font-size:12px; font-weight:700; }
+  #bedsvg .tagauto { font-size:9px; font-weight:700; fill:#13202e; }
+  #bed-chest { transform-box: fill-box; transform-origin:center bottom; animation: breath 3s ease-in-out infinite; }
+  @keyframes breath { 50% { transform: scale(1.02, 1.22); } }
+  #bed-ecg { filter: drop-shadow(0 0 2px rgba(61,220,132,.7)); }
+  #bed-ecg { animation: ecg .6s linear infinite; }
+  @keyframes ecg { from { transform: translateX(0); } to { transform: translateX(-30px); } }
+  #bed-oxi { animation: oxi .6s ease-in-out infinite; }
+  @keyframes oxi { 0%,100% { opacity:.35; } 25% { opacity:1; } }
+  #bed-drop { animation: drip 1.2s linear infinite; }
+  @keyframes drip { from { transform: translateY(0); opacity:1; } to { transform: translateY(12px); opacity:.2; } }
+  #bed-tags { display:flex; flex-wrap:wrap; gap:6px; padding:8px 4px 2px; }
+  .chip { font-size:12px; padding:2px 9px; border-radius:11px; border:1px solid #2a3b4b; white-space:nowrap; }
+  .chip.bad { color:#ffb0b0; border-color:#7a3030; background:#2a1414; } .chip.ok { color:#8fe6b5; border-color:#24553a; background:#10241a; }
+  .chip.warn { color:#ffe08a; border-color:#6a5a1c; background:#262010; } .chip.info { color:#a9d2ff; border-color:#2a4a6b; background:#101d2b; }
+  #bed-nelamp.on { animation: dot 1s infinite; }
+  #g-abx { transition: opacity .8s; }
+  body.frozen #bedsvg * { animation-play-state: paused !important; }
+  /* ---- キャラクター ---- */
+  .av { width:100%; height:100%; display:block; }
+  .av .eyes { transform-box: fill-box; transform-origin:center; animation: blinkeye 4.4s infinite; }
+  @keyframes blinkeye { 0%,93%,100% { transform: scaleY(1); } 96% { transform: scaleY(.12); } }
+  .av .wave { transform-box: fill-box; transform-origin: 10% 90%; animation: wave 1.1s ease-in-out infinite; }
+  @keyframes wave { 0%,100% { transform: rotate(-8deg); } 50% { transform: rotate(12deg); } }
+  .av .look { animation: look 1.6s ease-in-out infinite; }
+  @keyframes look { 0%,100% { transform: translateX(-2.5px); } 50% { transform: translateX(2.5px); } }
+  .av .blink { animation: dot 1s infinite; }
+  .av .spin { transform-origin: 40px 42px; animation: spin 2.4s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes bob { 50% { transform: translateY(-3px); } }
+  .bigav { width:56px; height:70px; flex:none; display:inline-block; }
+  .hero { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  .hero .bigav { width:76px; height:95px; }
+  .assist-head .col { display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+  .saying { font-size:13px; color:#e6f0fb; line-height:1.4; background:#16212c; border:1px solid #2a3b4b; border-radius:3px 10px 10px 10px; padding:4px 8px; align-self:flex-start; }
+  .hero p { margin:0; font-size:13px; color:var(--muted); line-height:1.5; }
+  #slow { font-size:11px; color:#9a5b00; font-weight:700; }
+  #offline, #elsewhere { position:fixed; inset:0; background:rgba(3,6,10,.86); display:none; align-items:center; justify-content:center; z-index:80;
+             text-align:center; font-size:16px; line-height:1.8; }
+  /* ---- いまの状態の帯・治療の目標 ---- */
+  #story { display:flex; gap:12px; align-items:flex-start; margin-bottom:8px; border-color:#2a4a6b; padding:10px 12px; }
+  .phase { flex:none; font-size:15px; font-weight:700; padding:6px 12px; border-radius:8px; border:2px solid; min-width:84px; text-align:center; }
+  .phase.shock { color:#ffb0b0; border-color:#c04040; background:#2a1414; } .phase.recover { color:#ffe08a; border-color:#a08420; background:#262010; }
+  .phase.stable { color:#8fe6b5; border-color:#2f8f5c; background:#10241a; } .phase.wait { color:var(--muted); border-color:#2a3b4b; }
+  #st-text { font-size:16px; line-height:1.5; } #st-now { font-size:14px; color:#a9d2ff; margin-top:3px; line-height:1.5; }
+  #st-next { font-size:13px; color:#ffe9a8; margin-top:3px; }
+  #goals h2 { color:#cfe3ff; font-size:14px; margin-bottom:6px; }
+  .goal { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-top:1px solid #1d2a36; font-size:13px; line-height:1.4; }
+  .goal .ck { flex:none; width:22px; height:22px; border-radius:50%; border:2px solid #55606b; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; color:#55606b; }
+  .goal.done .ck { border-color:#3ddc84; background:#12301f; color:#3ddc84; } .goal.bad .ck { border-color:#ff5a5a; background:#2a1414; color:#ff8a8a; }
+  .goal small { display:block; color:var(--muted); font-size:12px; } .goal.done small { color:#8fe6b5; } .goal.bad small { color:#ffb0b0; }
+  .gbar { height:6px; border-radius:3px; background:#22313f; overflow:hidden; margin:6px 0 2px; } .gbar > i { display:block; height:100%; background:#3ddc84; transition: width .6s; }
+  .tile .st { font-size:12px; margin-top:1px; min-height:16px; } .st.bad { color:#ffb0b0; } .st.ok { color:#8fe6b5; } .st.warn { color:#ffe08a; }
+  .tile .lbl b { color:#d8e2ec; font-weight:600; font-size:13px; }
+  button.go, #banner-btn { animation: glow 1.8s ease-in-out infinite; }
+  @keyframes glow { 0%,100% { box-shadow:0 0 0 0 rgba(90,160,255,0); } 50% { box-shadow:0 0 0 4px rgba(90,160,255,.35); } }
+  dl.gloss { grid-template-columns: 110px 1fr; font-size:13px; gap:4px 10px; } dl.gloss dd { text-align:left; }
+  .demo-press { outline:3px solid #ffd23f !important; outline-offset:2px; }
+  /* ================= 1画面の盤面（窓の大きさに合わせて全体を拡大・縮小する。ページはスクロールしない） ================= */
+  html, body { height:100%; overflow:hidden; }
+  #stage { position:fixed; left:0; top:0; width:1440px; height:860px; transform-origin:0 0; display:flex; flex-direction:column; overflow:hidden; background:var(--bg); }
+  dialog { zoom:var(--dz, 1); }
+  header { flex:none; flex-wrap:nowrap; height:50px; padding:4px 12px; gap:10px; }
+  .ehr-pt { flex-wrap:nowrap; overflow:hidden; }
+  .ehr-pt .f { flex:0 1 auto; padding:1px 9px 2px; } .ehr-pt .f b { overflow:hidden; text-overflow:ellipsis; line-height:1.25; } .ehr-pt .f label { line-height:1.2; white-space:nowrap; }
+  .ehr-pt .f.id b { font-size:15px; } #clock { font-size:16px !important; }
+  .ehr-pt .f.keep { flex:none; }
+  .ehr-side { flex:none; flex-basis:auto; flex-wrap:nowrap; }
+  .ehr-btn { flex-wrap:nowrap; } header button { white-space:nowrap; }
+  /* いまの状態の帯（横に3つ：患者の状態／いま行っていること／次にすること） */
+  #story { flex:none; height:68px; margin:8px 12px 0; padding:5px 10px; gap:0; align-items:stretch; overflow:hidden; }
+  #st-face { flex:none; align-self:center; margin-right:8px; line-height:0; cursor:help; }
+  .phcol { flex:none; align-self:center; display:flex; flex-direction:column; align-items:center; gap:3px; margin-right:12px; }
+  #story .phase { padding:3px 10px; }
+  #st-score { font-size:11px; font-weight:700; white-space:nowrap; color:var(--text); line-height:1.2; font-variant-numeric:tabular-nums; }
+  /* 総合スコア（顔）：経過表の行と、使い方の表 */
+  table.kt td.fc { white-space:nowrap; cursor:help; color:#1c2a36; } td.fc svg { vertical-align:-4px; margin-right:2px; } table.kt.tight td.fc svg { vertical-align:-3px; } td.fc b { font-size:10.5px; font-variant-numeric:tabular-nums; }
+  table.ftab { border-collapse:collapse; font-size:12.5px; margin:4px 0 6px; width:100%; } table.ftab th, table.ftab td { border:1px solid #2a3b4b; padding:2px 6px; text-align:center; }
+  table.ftab th:first-child, table.ftab td:first-child { text-align:left; } table.ftab th { background:#16212c; font-weight:600; }
+  .fkey { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12.5px; margin:4px 0; } .fkey span { white-space:nowrap; } .fkey svg { vertical-align:-5px; margin-right:4px; }
+  #story .sc { min-width:0; padding:0 12px; border-left:1px solid #22384d; display:flex; flex-direction:column; justify-content:center; overflow:hidden; }
+  #story .sc.s1 { flex:1.55; border-left:none; padding-left:0; } #story .sc.s2 { flex:1; } #story .sc.s3 { flex:1; padding-right:0; }
+  #story .sc > label { font-size:10px; color:var(--muted); line-height:1.25; flex:none; }
+  #st-text { font-size:14px; line-height:1.38; } #st-now { font-size:13px; margin-top:0; line-height:1.38; } #st-next { font-size:13px; margin-top:0; line-height:1.38; font-weight:600; }
+  #banner { padding:4px 8px; border:1px solid #5a4a10; border-radius:6px; font-size:12px; line-height:1.35; gap:8px; }
+  #banner-btn { padding:6px 12px; font-size:13px; white-space:nowrap; flex:none; }
+  main { flex:1; min-height:0; padding:8px 12px 6px; gap:8px; grid-template-columns:430px minmax(0,1fr) clamp(400px, 28%, 520px);
+         grid-template-rows:var(--upper, 310px) minmax(0,1fr); grid-template-areas:"bed mid aside" "karte karte aside"; }
+  body.demo main { grid-template-rows:var(--upper-demo, 300px) minmax(0,1fr); }
+  .box { padding:8px; }
+  #bed { grid-area:bed; display:flex; flex-direction:column; min-height:0; padding:6px; }
+  #bedsvg { flex:1; min-height:0; width:100%; height:100%; max-height:none; }
+  #bed-tags { flex:none; gap:4px; padding:4px 2px 0; max-height:50px; overflow:hidden; } #bed-tags .chip { font-size:11px; padding:1px 8px; }
+  .mid { grid-area:mid; display:flex; flex-direction:column; gap:8px; min-height:0; min-width:0; }
+  .tiles { flex:1; min-height:0; grid-template-columns:repeat(4, minmax(0,1fr)); grid-template-rows:repeat(2, minmax(0,1fr)); gap:6px; }
+  .tile { min-height:0; padding:5px 8px 6px; overflow:hidden; display:flex; flex-direction:column; }
+  .tile .lbl { font-size:10.5px; white-space:nowrap; gap:4px; } .tile .lbl b { font-size:12.5px; }
+  .art:not(:empty) + span { display:none; }
+  .tile .val { font-size:30px; white-space:nowrap; } .tile .val small { font-size:13px; }
+  .tile .st { font-size:11px; line-height:1.25; flex:1; min-height:0; overflow:hidden; }
+  .tile .rb { flex:none; margin-top:3px; }
+  #goals { flex:none; padding:6px 8px 7px; }
+  .ghead { display:flex; align-items:center; gap:8px; margin-bottom:5px; } .ghead h2 { margin:0 !important; font-size:12.5px !important; white-space:nowrap; }
+  .ghead .sub { font-size:11px; color:var(--muted); white-space:nowrap; } .ghead .gbar { flex:1; margin:0; }
+  #goal-list { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:6px; }
+  .goal { border:1px solid #1d2a36; border-radius:5px; background:#0a1118; padding:4px 5px; gap:5px; font-size:11.5px; line-height:1.3; min-width:0; }
+  .goal.done { border-color:#24553a; } .goal.bad { border-color:#7a3030; }
+  .goal .ck { width:16px; height:16px; font-size:10px; border-width:1.5px; }
+  .goal > div { min-width:0; flex:1; } .goal b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .goal small { font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* カルテ欄（左と中央にまたがる。表は欄の中だけがスクロールする） */
+  #karte { grid-area:karte; margin-top:0; display:flex; flex-direction:column; min-height:0; min-width:0; }
+  .ktabs { flex:none; padding:4px 8px 0; align-items:flex-end; } .ktabs button { padding:3px 12px; font-size:12.5px; }
+  .ktabs .sp { flex:1; } .ktabs .kall { border-radius:4px; border-bottom:1px solid #9fb2c3; padding:1px 8px; font-size:11px; margin-bottom:3px; }
+  .kinfo { margin-left:10px; padding-bottom:4px; white-space:nowrap; }
+  .kbody { flex:1; min-height:0; max-height:none; padding:5px 6px; }
+  table.kt { font-size:11.5px; } table.kt th, table.kt td { padding:2px 4px; }
+  table.kt.flow { table-layout:fixed; } table.kt.flow th.rh { width:128px; min-width:0; overflow:hidden; }
+  table.kt.flow td, table.kt.flow thead th { overflow:hidden; }
+  table.kt thead th small { display:block; font-size:9.5px; line-height:1.05; font-weight:400; }
+  table.kt td small { font-size:9.5px; color:#5b6b79; font-weight:400; }
+  table.kt.tight th, table.kt.tight td { padding:1px 4px; line-height:1.25; }
+  td.gcell { padding:0 !important; background:#fbfdff; line-height:0; } td.gcell svg { display:block; width:100%; }
+  th.rh.gl { vertical-align:middle; } .ax { position:absolute; right:3px; font-size:9px; line-height:12px; color:#8a99a8; font-weight:400; } .ax.t { color:#2f8f5c; font-weight:700; } .lg { display:block; font-size:10.5px; font-weight:600; white-space:nowrap; line-height:1.5; }
+  .lg i { display:inline-block; width:14px; height:3px; vertical-align:middle; margin-right:5px; border-radius:2px; }
+  .lg i.dm { width:7px; height:7px; border-radius:0; transform:rotate(45deg); margin:0 8px 0 3px; background:#7b4bb3; }
+  .charts { grid-template-columns:2fr 1fr 1fr; grid-template-rows:minmax(0,1fr); } #k-trend canvas { height:100%; min-height:110px; }
+  /* 右の列（会話欄がいちばん広い。その下に操作欄） */
+  aside { grid-area:aside; min-height:0; min-width:0; gap:8px; }
+  #assist { flex:1; min-height:0; display:flex; flex-direction:column; }
+  #chat { flex:1; min-height:0; max-height:none; }
+  .bigav { width:46px; height:58px; } .assist-head { margin-bottom:6px; }
+  .cstats { display:flex; gap:4px; } .cstats span { flex:1 1 auto; min-width:0; font-size:10.5px; color:var(--muted); background:#0a1118; border:1px solid #1d2a36; border-radius:5px; padding:2px 6px; white-space:nowrap; overflow:hidden; }
+  .cstats b { display:block; color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
+  #ops { flex:none; padding:0; overflow:hidden; }
+  .otabs { display:flex; background:#0a1118; border-bottom:1px solid var(--line); }
+  .otabs button { flex:1; border:none; border-radius:0; background:none; color:var(--muted); font-size:12.5px; padding:6px 4px; border-bottom:2px solid transparent; }
+  .otabs button.on { color:#cfe3ff; border-bottom-color:var(--spo2); background:var(--panel); font-weight:600; }
+  .obody { padding:8px; max-height:150px; overflow:auto; } .obody .row { font-size:12.5px; } .obody .row:last-child { margin-bottom:0; }
+  .obody button, .obody input, .obody select { padding:4px 7px; font-size:12.5px; } .obody input { width:62px; }
+  #o-io dl { grid-template-columns:auto 1fr auto 1fr; font-size:12px; } #log { max-height:134px; }
+  body.demo:not(.promo-try) #ops { display:none; }
+  /* デモ再生の字幕（盤面のいちばん下の専用の段。他の欄を隠さない） */
+  #caption { display:none; flex:none; height:70px; margin:0 12px 8px; padding:6px 14px; gap:14px; align-items:center; background:#0b1522; border:2px solid #3a78c9; border-radius:10px; }
+  body.demo #caption { display:flex; } body.demo footer { display:none; }
+  .cap-head { flex:none; width:120px; font-size:11px; color:#8fc3ff; line-height:1.4; } .cap-head b { display:block; font-size:13px; color:#cfe3ff; }
+  #cap-text { flex:1; min-width:0; font-size:19px; line-height:1.42; color:#fff; max-height:56px; overflow:hidden; animation:slidein .3s ease-out; }
+  #cap-stop { flex:none; white-space:nowrap; }
+  .demo-press { outline:3px solid #ffd23f !important; outline-offset:2px; }
+  footer { flex:none; display:flex; gap:14px; align-items:center; height:20px; padding:0 12px 5px; font-size:10.5px; white-space:nowrap; overflow:hidden; }
+  footer .sp { flex:1; } .ehr-sys { flex-wrap:nowrap; color:var(--muted); font-size:10.5px; } #conn { color:#5fbf8a; font-size:10.5px; } #slow { color:#ffd970; font-size:10.5px; }
+  /* 録画用の操作（?rec=1 のときだけ）：画面の中の矢印と、押したときの輪 */
+  #rec-ptr { display:none; position:fixed; left:0; top:0; z-index:9999; pointer-events:none; width:30px; height:30px; transform:translate(880px, 470px);
+             transition:transform .9s cubic-bezier(.35,.05,.2,1); filter:drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
+  body.recmode #rec-ptr { display:block; }
+  #rec-ptr svg { display:block; width:calc(30px * var(--dz, 1)); height:calc(30px * var(--dz, 1)); transform-origin:13% 10%; transition:transform .12s; } #rec-ptr.down svg { transform:scale(.82); }
+  #rec-ptr i { position:absolute; left:calc(-17px * var(--dz, 1)); top:calc(-18px * var(--dz, 1)); width:calc(42px * var(--dz, 1)); height:calc(42px * var(--dz, 1)); border-radius:50%; border:calc(3px * var(--dz, 1)) solid #ffd23f; opacity:0; }
+  #rec-ptr.down i { animation:recring .55s ease-out; }
+  @keyframes recring { from { opacity:.95; transform:scale(.35); } to { opacity:0; transform:scale(1.5); } }
+  #toasts { position:absolute; right:12px; bottom:26px; } body.demo #toasts .toast:not(.err) { display:none; }   /* デモ中は字幕が説明するので、エラー以外の通知は出さない */
+  /* 開始画面：「デモを見る」をいちばん目立たせる */
+  .demo-cta { display:flex; gap:12px; align-items:center; background:#10253d; border:1px solid #3a78c9; border-radius:8px; padding:10px 12px; margin:10px 0 4px; font-size:12.5px; color:#cfe3ff; line-height:1.5; }
+  #setup { width:700px; max-width:94vw; } #opt-preset { flex-wrap:nowrap; } #opt-preset label { flex:1; min-width:0; } #opt-preset small { font-size:10.5px; white-space:nowrap; } #setup .fs { margin:9px 0; } #setup .hero .bigav { width:60px; height:75px; }
+  button.big { font-size:17px; padding:12px 20px; white-space:nowrap; animation:glow 1.8s ease-in-out infinite; }
+  .or { color:var(--muted); font-size:12px; margin:12px 0 -4px; border-top:1px solid var(--line); padding-top:10px; }
+
+  /* ================= オープニング（題名の画面とムービー。音は出さない） ================= */
+  #opening { position:fixed; inset:0; z-index:9000; background:#04070b; overflow:hidden; }
+  .op-stage { position:absolute; left:50%; top:50%; width:1280px; height:720px; margin:-360px 0 0 -640px; transform:scale(var(--ops, 1)); transform-origin:50% 50%;
+              background:radial-gradient(900px 520px at 50% 42%, #0f2233 0%, #070d14 62%, #04070b 100%); color:#e8f0f7; overflow:hidden; }
+  .op-ecg { position:absolute; left:0; top:238px; width:1280px; height:200px; opacity:.5; }
+  .op-ecg path { fill:none; stroke:#3ddc84; stroke-width:3; stroke-linejoin:round; stroke-dasharray:3600; stroke-dashoffset:3600; animation:opDraw 5.5s linear infinite; }
+  #opening.play .op-ecg { opacity:.16; }
+  @keyframes opDraw { 0% { stroke-dashoffset:3600; } 70%, 100% { stroke-dashoffset:0; } }
+  @keyframes opUp { from { opacity:0; transform:translateY(22px); } to { opacity:1; transform:none; } }
+  @keyframes opIn { from { opacity:0; } to { opacity:1; } }
+  @keyframes opPop { 0% { opacity:0; transform:scale(.6); } 70% { transform:scale(1.06); } 100% { opacity:1; transform:scale(1); } }
+  @keyframes opPulse { 0%, 100% { box-shadow:0 0 0 0 rgba(56,200,255,.55); } 50% { box-shadow:0 0 0 22px rgba(56,200,255,0); } }
+  @keyframes opLine { from { stroke-dashoffset:520; } to { stroke-dashoffset:0; } }
+  .op-sc { position:absolute; inset:0; display:none; } .op-sc.on { display:block; animation:opIn .5s both; }
+  .op-sc .a1 { animation:opUp .7s .15s both; } .op-sc .a2 { animation:opUp .7s .75s both; } .op-sc .a3 { animation:opUp .7s 1.35s both; }
+  .op-sc .a4 { animation:opUp .7s 1.95s both; } .op-sc .a5 { animation:opUp .7s 2.55s both; } .op-sc .a6 { animation:opUp .7s 3.15s both; }
+  .op-sc .p1 { animation:opPop .6s .3s both; } .op-sc .p2 { animation:opPop .6s .9s both; } .op-sc .p3 { animation:opPop .6s 1.5s both; } .op-sc .p4 { animation:opPop .6s 2.1s both; }
+  .op-h { position:absolute; left:0; right:0; top:44px; text-align:center; font-size:30px; font-weight:800; letter-spacing:.04em; color:#bfe9ff; }
+  /* 題名 */
+  .op-logo { position:absolute; left:0; right:0; top:150px; text-align:center; font-size:118px; font-weight:800; letter-spacing:.06em; color:#fff; text-shadow:0 0 34px rgba(61,220,132,.35); }
+  .op-logo small { display:block; font-size:27px; font-weight:600; letter-spacing:.05em; color:#bfe9ff; margin-top:10px; text-shadow:none; }
+  .op-start { position:absolute; left:0; right:0; top:470px; text-align:center; }
+  .op-start button.go { font-size:30px; font-weight:800; padding:14px 64px; border-radius:40px; border:2px solid #7fe3ad; background:#12843f; color:#fff; cursor:pointer; box-shadow:0 0 0 0 rgba(61,220,132,.6); animation:opPulse 2.2s ease-in-out infinite; }
+  .op-start button.go:hover { background:#17a04d; } .op-start button.sk { display:block; margin:22px auto 0; background:none; border:none; color:#9db0c2; font-size:16px; cursor:pointer; text-decoration:underline; }
+  .op-start .nt { margin-top:26px; font-size:14.5px; color:#8ea3b6; }
+  #opening.play .op-start { display:none; }
+  /* 仮想患者（モニター） */
+  .op-mon { position:absolute; left:190px; top:150px; width:900px; height:330px; border:2px solid #24384a; border-radius:18px; background:#060b11; display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; padding:22px; }
+  .op-tile { border-radius:12px; background:#0d141c; border:1px solid #1d2a36; padding:14px 20px; transition:background .8s, border-color .8s; } .op-tile label { display:block; font-size:21px; color:#9db0c2; }
+  .op-tile b { display:block; font-size:112px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; transition:color .8s; } .op-tile small { font-size:19px; color:#7f93a6; }
+  .op-tile.t-map b { color:#ff5a5a; } .op-tile.t-hr b { color:#3ddc84; } .op-tile.t-lac b { color:#c39bff; } .op-tile.bad { background:#2a0f0a; border-color:#a8321f; }
+  /* 入力 → 提案 */
+  .op-flow { position:absolute; left:70px; right:70px; top:140px; height:380px; display:grid; grid-template-columns:330px 70px 250px 70px 1fr; align-items:center; }
+  .op-in { display:flex; flex-direction:column; gap:11px; } .op-card { border:2px solid #2f4a61; border-radius:12px; background:#0d1822; padding:12px 16px; font-size:21px; font-weight:700; display:flex; align-items:center; gap:12px; }
+  .op-card small { display:block; font-size:14.5px; font-weight:400; color:#9db0c2; } .op-card i { flex:none; width:44px; height:44px; border-radius:9px; background:#16405a; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:24px; }
+  .op-card img { flex:none; width:44px; height:44px; border-radius:6px; border:1px solid #3b5266; }
+  .op-arrow { text-align:center; font-size:44px; color:#38c8ff; } .op-node { width:220px; height:220px; margin:0 auto; border-radius:50%; background:#0f3550; border:3px solid #38c8ff; display:flex; align-items:center; justify-content:center; text-align:center;
+              font-size:25px; font-weight:800; line-height:1.4; animation:opPop .6s 2.1s both, opPulse 2s 2.7s ease-in-out infinite; }
+  .op-out { border:2px solid #3ddc84; border-radius:14px; background:#0c1f16; padding:16px 20px; } .op-out .t { font-size:16px; color:#9fe0bc; } .op-out b { display:block; font-size:28px; margin:4px 0 6px; }
+  .op-out em { font-style:normal; color:#8fc2ff; font-size:19px; font-weight:700; } .op-out .bt { margin-top:12px; display:flex; gap:10px; } .op-out .bt span { border-radius:8px; padding:5px 18px; font-size:18px; font-weight:700; background:#12843f; color:#fff; }
+  .op-out .bt span + span { background:#26323d; color:#c5d2de; } .op-out .nt { margin-top:10px; font-size:15.5px; color:#c9d6e2; }
+  /* 3つの段（輸液の手伝い・自分で試す） */
+  .op-steps { position:absolute; left:110px; right:110px; top:190px; display:grid; grid-template-columns:1fr 60px 1fr 60px 1fr; align-items:center; }
+  .op-step { border-radius:16px; border:2px solid #35c4cc; background:#0a2023; padding:22px 18px; text-align:center; min-height:230px; } .op-step .n { font-size:17px; color:#8fdfe4; } .op-step b { display:block; font-size:30px; margin:8px 0; }
+  .op-step .v { font-size:44px; font-weight:800; color:#fff; font-variant-numeric:tabular-nums; } .op-step small { display:block; font-size:16px; color:#b9d6d8; margin-top:6px; }
+  .op-modes { position:absolute; left:0; right:0; top:470px; text-align:center; font-size:20px; color:#c9d6e2; } .op-modes span { display:inline-block; border:1px solid #35c4cc; border-radius:20px; padding:3px 18px; margin:0 6px; color:#bdeff2; font-weight:700; }
+  .op-tools { position:absolute; left:150px; right:150px; top:170px; display:grid; grid-template-columns:repeat(4, 1fr); gap:22px; }
+  .op-tool { border-radius:16px; border:2px solid #2f4a61; background:#0d1822; padding:22px 10px; text-align:center; font-size:26px; font-weight:800; } .op-tool i { display:block; font-style:normal; font-size:54px; line-height:1; margin-bottom:12px; }
+  .op-effect { position:absolute; left:0; right:0; top:410px; text-align:center; font-size:26px; color:#c9d6e2; } .op-effect b { font-size:64px; color:#ff8a70; font-variant-numeric:tabular-nums; margin:0 10px; } .op-effect b.ok { color:#3ddc84; }
+  /* 終わり */
+  .op-endt { position:absolute; left:0; right:0; top:200px; text-align:center; font-size:86px; font-weight:800; letter-spacing:.06em; color:#fff; } .op-endn { position:absolute; left:140px; right:140px; top:360px; text-align:center; font-size:25px; line-height:1.8; color:#d6e2ee; }
+  /* 字幕・進み具合・スキップ */
+  .op-cap { position:absolute; left:90px; right:90px; bottom:54px; min-height:92px; display:none; align-items:center; justify-content:center; text-align:center; font-size:29px; font-weight:700; line-height:1.5; color:#fff;
+            background:rgba(0,0,0,.62); border-radius:14px; padding:10px 26px; }
+  .op-bar { position:absolute; left:0; right:0; top:0; height:6px; background:#12202c; display:none; } .op-bar i { display:block; height:100%; width:0; background:#3ddc84; }
+  #op-skip { position:absolute; right:22px; top:22px; display:none; background:rgba(255,255,255,.08); border:1px solid #4a6177; color:#d8e2ec; border-radius:20px; padding:6px 18px; font-size:16px; cursor:pointer; }
+  #opening.play .op-cap { display:flex; } #opening.play .op-bar, #opening.play #op-skip { display:block; }
+  #promo-end { position:fixed; inset:0; z-index:9100; background:#04070b; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; animation:opIn .8s both; }
+  #promo-end b { font-size:7vw; letter-spacing:.05em; } #promo-end p { font-size:2.1vw; line-height:1.8; color:#d6e2ee; margin:1.2vw 8vw 0; }
+  body.promo #op-skip, body.promo #op-go, body.promo #op-title .sk, body.promo #cap-stop { display:none !important; }      /* 録画には、押せないボタンを写さない */
+  body.promo #op-title .nt { font-size:19px; color:#c3d2e0; }
+  #promo-end p#promo-more { font-size:1.75vw; color:#aebccb; } #promo-end p#promo-en { font-size:1.6vw; line-height:1.6; color:#9db0c2; margin:1.8vw 3vw 0; }
+  .linklike { background:none; border:none; color:#7fb9e6; text-decoration:underline; cursor:pointer; font-size:12.5px; padding:0; }
+  @media (prefers-reduced-motion: reduce) { #opening *, #promo-end { animation:none !important; transition:none !important; } .op-ecg path { stroke-dashoffset:0; } }
+</style>
+</head>
+<body>
+<div id="stage">
+<header>
+  <div class="ehr-app"><b>仮想ICU <span style="font-size:11px;font-weight:700;background:#f0a04b;color:#10161d;border-radius:4px;padding:1px 6px;vertical-align:middle">パイロット版</span></b><small>研究用の試作・架空の患者</small></div>
+  <div class="ehr-pt">
+    <div class="f id keep"><label>患者ID <em>架空の症例</em></label><b id="pt-id">VP-001</b></div>
+    <div class="f keep"><label>年代・体重</label><b id="pt-age">60歳代・70 kg</b></div>
+    <div class="f"><label>病名</label><b id="pt-dx">敗血症性ショック（肺炎）</b></div>
+    <div class="f keep"><label>重症度の設定</label><b id="pt-sev">重症</b></div>
+    <div class="f keep"><label>入室から</label><b id="clock">00:00:00</b></div>
+    <div class="f"><label>担当（医師／AI）</label><b>操作者／<span class="nm-ai">ソラ</span></b></div>
+  </div>
+  <div class="ehr-side">
+    <div class="ehr-btn">
+      <button onclick="openSetup()" title="重症度・速さ・支援を選んで新しい仮想患者を始める">新しい症例</button>
+      <button onclick="startDemo(true)" title="字幕つきで1症例を自動で進める（約4分）">▶ デモ</button>
+      <button onclick="showSummary()" title="この症例の経過と記録のダウンロード">まとめ</button>
+      <button id="b-present" onclick="togglePresent()" title="全画面で表示する（発表用。キー P または F。Esc で戻る）">全画面</button>
+      <button onclick="$('help').showModal()">使い方 <kbd>?</kbd></button>
+    </div>
+  </div>
+</header>
+<div class="box" id="story"><div id="st-face"></div><div class="phcol"><span class="phase wait" id="st-phase">開始前</span><small id="st-score">総合 —</small></div>
+  <div class="sc s1"><label>患者の状態</label><div id="st-text">症例を開始すると、ここに患者のいまの状態をやさしい言葉で表示します。</div></div>
+  <div class="sc s2"><label>いま行っていること</label><div id="st-now"></div></div>
+  <div class="sc s3"><label id="st-next-l">次にすること</label><div id="st-next"></div>
+    <div id="banner"><span id="banner-text"></span><button id="banner-btn" class="primary"></button></div></div>
+</div>
+<main>
+  <div class="box" id="bed">
+    <svg id="bedsvg" viewBox="0 0 520 320" role="img" aria-label="ICU のベッドサイドの様子（患者と治療）">
+      <defs>
+        <linearGradient id="gBlanket" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d7ea8"/><stop offset="1" stop-color="#24506f"/></linearGradient>
+        <linearGradient id="gPillow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6f9fb"/><stop offset="1" stop-color="#c3d0db"/></linearGradient>
+        <linearGradient id="gSheet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ccd7e0"/><stop offset="1" stop-color="#8fa2b3"/></linearGradient>
+        <linearGradient id="gWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17283b"/><stop offset="1" stop-color="#0f1b28"/></linearGradient>
+        <linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#111c27"/><stop offset="1" stop-color="#070b10"/></linearGradient>
+        <linearGradient id="gGown" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9d5dd"/><stop offset="1" stop-color="#82a7b6"/></linearGradient>
+        <radialGradient id="gLamp" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#a8dcff" stop-opacity=".24"/><stop offset="1" stop-color="#a8dcff" stop-opacity="0"/></radialGradient>
+        <clipPath id="cBag"><path d="M14 30h30v34q-15 12-30 0z"/></clipPath>
+        <clipPath id="cEcg"><rect x="378" y="12" width="128" height="36"/></clipPath>
+        <clipPath id="cRoom"><rect x="0" y="0" width="520" height="320" rx="10"/></clipPath>
+      </defs>
+      <!-- 部屋（夜の ICU） -->
+      <g clip-path="url(#cRoom)">
+        <rect x="0" y="0" width="520" height="238" fill="url(#gWall)"/>
+        <rect x="0" y="238" width="520" height="82" fill="url(#gFloor)"/><line x1="0" y1="238" x2="520" y2="238" stroke="#22313f"/>
+        <rect x="150" y="0" width="230" height="4" fill="#bfe6ff" opacity=".55"/><rect x="60" y="0" width="410" height="170" fill="url(#gLamp)"/>
+        <g opacity=".55"><rect x="396" y="100" width="108" height="92" rx="3" fill="#0a131c" stroke="#243443"/>
+          <path d="M398 110h104M398 120h104M398 130h104M398 140h104M398 150h104M398 160h104M398 170h104M398 180h104" stroke="#1c2b3a" stroke-width="2"/></g>
+        <rect x="96" y="56" width="264" height="32" rx="5" fill="#1c2b3a" stroke="#31465a"/>
+        <line x1="96" y1="92" x2="360" y2="92" stroke="#31465a" stroke-width="2"/>
+        <g fill="#0d1721" stroke-width="2"><circle cx="142" cy="72" r="7.5" stroke="#ffd23f"/><circle cx="165" cy="72" r="7.5" stroke="#9aa7b4"/></g>
+        <g fill="#0d1721" stroke="#3a4c5d"><rect x="182" y="65" width="10" height="13" rx="2"/><rect x="196" y="65" width="10" height="13" rx="2"/></g>
+        <rect x="308" y="62" width="44" height="20" rx="4" fill="#0d1721" stroke="#2a5f7d"/><text x="330" y="76" text-anchor="middle" class="bm" style="fill:#38c8ff">ICU-1</text>
+        <ellipse cx="312" cy="302" rx="206" ry="9" fill="#000" opacity=".45"/>
+      </g>
+      <!-- 壁の酸素 -->
+      <g id="g-o2"><title>壁の配管からの酸素：FiO₂ 0.4 以下は鼻カニュラ、それより高いとマスクで表示します</title>
+        <circle cx="119" cy="72" r="7.5" fill="#0d1721" stroke="#3ddc84" stroke-width="2"/><circle cx="119" cy="72" r="2.5" fill="#3ddc84"/>
+        <rect x="214" y="62" width="88" height="20" rx="4" fill="#0d1721" stroke="#2f4050"/>
+        <text x="220" y="76" class="bl" id="bed-fio2">酸素 FiO₂ 0.4</text>
+        <path id="bed-o2tube" d="M119 80 C119 112 166 104 192 124" fill="none" stroke="#7fe0c0" stroke-width="1.8" opacity=".85"/></g>
+      <!-- モニタ（アームで吊る） -->
+      <path d="M442 0v6" stroke="#44586b" stroke-width="7"/>
+      <g id="g-mon"><title>ベッドサイドモニタ：心拍数に合わせて心電図が流れます（音は出ません）</title>
+        <rect x="370" y="5" width="144" height="78" rx="8" fill="#03060a" stroke="#34475a" stroke-width="2"/>
+        <g clip-path="url(#cEcg)"><path id="bed-ecg" d="M378 36 L378 36 L386 36 L388 33 L390 36 L392 36 L393 39 L395 20 L397 41 L399 36 L402 36 L404 32 L406 36 L408 36 L408 36 L416 36 L418 33 L420 36 L422 36 L423 39 L425 20 L427 41 L429 36 L432 36 L434 32 L436 36 L438 36 L438 36 L446 36 L448 33 L450 36 L452 36 L453 39 L455 20 L457 41 L459 36 L462 36 L464 32 L466 36 L468 36 L468 36 L476 36 L478 33 L480 36 L482 36 L483 39 L485 20 L487 41 L489 36 L492 36 L494 32 L496 36 L498 36 L498 36 L506 36 L508 33 L510 36 L512 36 L513 39 L515 20 L517 41 L519 36 L522 36 L524 32 L526 36 L528 36 L528 36 L536 36 L538 33 L540 36 L542 36 L543 39 L545 20 L547 41 L549 36 L552 36 L554 32 L556 36 L558 36 L558 36 L566 36 L568 33 L570 36 L572 36 L573 39 L575 20 L577 41 L579 36 L582 36 L584 32 L586 36 L588 36 L588 36 L596 36 L598 33 L600 36 L602 36 L603 39 L605 20 L607 41 L609 36 L612 36 L614 32 L616 36 L618 36 L618 36 L626 36 L628 33 L630 36 L632 36 L633 39 L635 20 L637 41 L639 36 L642 36 L644 32 L646 36 L648 36" fill="none" stroke="#3ddc84" stroke-width="1.8" stroke-linejoin="round"/></g>
+        <text x="380" y="62" class="bm" fill="#3ddc84" id="bed-hr">HR --</text>
+        <text x="444" y="62" class="bm" fill="#ff5a5a" id="bed-map">MAP --</text>
+        <text x="380" y="77" class="bs" fill="#38c8ff" id="bed-spo2m" style="fill:#38c8ff">SpO₂ --</text></g>
+      <!-- ベッド（横から。頭側を上げている） -->
+      <g><title>ICU ベッド（頭側を約30度上げています）</title>
+        <rect x="146" y="262" width="8" height="24" fill="#3a4c5d"/><rect x="466" y="262" width="8" height="24" fill="#3a4c5d"/>
+        <circle cx="150" cy="292" r="9" fill="#0b1016" stroke="#5b6976" stroke-width="2"/><circle cx="150" cy="292" r="2.5" fill="#5b6976"/>
+        <circle cx="470" cy="292" r="9" fill="#0b1016" stroke="#5b6976" stroke-width="2"/><circle cx="470" cy="292" r="2.5" fill="#5b6976"/>
+        <rect x="128" y="254" width="372" height="10" rx="4" fill="#3a4c5d"/>
+        <rect x="282" y="240" width="60" height="16" fill="#2c3c4b"/>
+        <path d="M202 256L172 203" stroke="#3a4c5d" stroke-width="6" stroke-linecap="round"/>
+        <rect x="246" y="232" width="254" height="9" rx="3" fill="#4a5d70"/>
+        <rect x="246" y="212" width="252" height="22" rx="9" fill="url(#gSheet)"/>
+        <rect x="494" y="188" width="8" height="66" rx="4" fill="#51657a"/></g>
+      <g id="g-pt"><title>患者：顔色は血圧（低いと青白い）、頬の赤みは体温、唇の色は SpO₂、胸の動きは呼吸数、表情と汗は血圧に連動します</title>
+        <g transform="rotate(28 250 223)">
+          <rect x="108" y="232" width="144" height="9" rx="3" fill="#4a5d70"/>
+          <rect x="108" y="212" width="146" height="22" rx="9" fill="url(#gSheet)"/>
+          <rect x="100" y="176" width="8" height="66" rx="4" fill="#51657a"/>
+          <rect x="111" y="201" width="64" height="16" rx="8" fill="#0b1219" opacity=".35"/>
+          <rect x="110" y="199" width="64" height="16" rx="8" fill="url(#gPillow)"/>
+          <path d="M150 196L161.5 187.5L171 193L167 209L147 205Z" class="skin" fill="#e8b998"/>
+          <path d="M158 209Q160 196 170 191Q184 181 200 181Q226 182 252 192L252 213L156 213Z" fill="url(#gGown)"/>
+          <ellipse id="bed-chest" cx="200" cy="197" rx="34" ry="14" fill="#d3e6ec" opacity=".5"/>
+          <path d="M166 193.5Q171 200 168.5 209" fill="none" stroke="#5f8796" stroke-width="1.2"/>
+          <path d="M120 196C116 182 122 168 136 167Q142 167 145.5 170L147 171.5L153.5 162.5Q155.5 164 154.5 168L156 170.5Q157.5 172 156.5 173.5Q158.5 175 157.5 177Q157 180 160 181.5Q163 184.5 161.5 188Q158 195 150 197L147 204L130 204Q122 203 120 196Z" id="bed-head" class="skin" fill="#e8b998"/>
+          <path d="M120 196C116 182 122 168 136 167Q139 167 141 168Q134 172 132.5 180Q131.5 190 136 197Q138 201 137 204L130 204Q122 203 120 196Z" fill="#b3bac2"/>
+          <path d="M123 186q2-10 11-15M126 197q-1-12 6-20" fill="none" stroke="#dfe3e7" stroke-width=".9" opacity=".6"/>
+          <ellipse cx="140.5" cy="186.5" rx="3" ry="4.4" fill="#c99878" opacity=".9"/><path d="M139.6 184.4q2.4 1.6 1 4.6" fill="none" stroke="#a87a5c" stroke-width=".8"/>
+          <ellipse class="cheek" cx="151.5" cy="180.5" rx="4" ry="3.4" fill="#e8857c" opacity="0"/>
+          <circle cx="153.2" cy="166.6" r=".8" fill="#8a6650"/>
+          <g id="face-calm" fill="none" stroke="#5a4a42" stroke-width=".85" stroke-linecap="round"><path d="M146.6 171q1.1 1.6.5 3.4"/><path d="M149.8 172q1.6 1.9.3 4"/><path d="M156.5 173.5l-2.4 1.3"/></g>
+          <g id="face-distress" fill="none" stroke="#5a4a42" stroke-width=".95" stroke-linecap="round" style="display:none"><path d="M145.9 170.6l2 3.4"/><path d="M149.9 171.8q2.2 2 .5 4.4"/><path d="M156.5 173.4l-2.6 2.2"/></g>
+          <ellipse id="bed-lips" cx="156.4" cy="173.7" rx="1.1" ry="1.9" fill="#d9777f"/>
+          <g id="bed-sweat" style="display:none" fill="#cfeaff" stroke="#8fc3e8" stroke-width=".3"><path d="M141.5 169.4q-1.8 2.6 0 3.8q1.8-1.2 0-3.8z"/><path d="M135.5 172.6q-1.5 2.2 0 3.2q1.5-1 0-3.2z"/></g>
+          <g id="bed-cannula" fill="none" stroke="#9fe8d2" stroke-width=".9" stroke-linecap="round"><path d="M154.2 166.8Q148 176 141.5 183.5"/></g>
+          <g id="bed-mask"><path d="M146.5 170Q154 156 162 168.5Q164.5 178 159 184Q150 181 146.5 170Z" fill="#7fe0c0" fill-opacity=".28" stroke="#7fe0c0" stroke-width="1.2"/>
+            <path d="M147 171.5Q136 176 127 190" fill="none" stroke="#7fe0c0" stroke-width="1.2"/></g>
+          <g fill="#f4f8fb" stroke="#5f7486" stroke-width=".8"><circle cx="184" cy="188" r="2.8"/><circle cx="204" cy="185" r="2.8"/><circle cx="196" cy="198" r="2.8"/></g>
+          <path d="M214 183.5L252 192L252 213L214 213Z" fill="url(#gBlanket)"/><path d="M214 183.5L221 185L221 213L214 213Z" fill="#5a9bc6"/>
+        </g>
+        <path d="M208 161 C250 116 380 112 424 83M227 168 C266 124 386 118 428 83" fill="none" stroke="#7f93a6" stroke-width="1" opacity=".55"/>
+        <ellipse cx="257" cy="204" rx="17" ry="12" fill="#2f668c"/>
+        <path d="M246 197Q264 190 300 193Q352 185 400 196Q440 200 462 187Q475 183 479 196L481 215L246 215Z" fill="url(#gBlanket)"/>
+        <path d="M262 196Q300 190 352 190Q400 192 440 198" fill="none" stroke="#fff" stroke-width="1.2" opacity=".16"/>
+        <path d="M199 164L240 198L300 203" fill="none" stroke="#e8b998" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" class="skin-s"/>
+        <path d="M199 164L217 179" stroke="#9dbfca" stroke-width="16" stroke-linecap="round"/>
+        <ellipse cx="306" cy="203.5" rx="8" ry="5.5" class="skin" fill="#e8b998"/>
+        <rect x="255" y="193" width="13" height="8" rx="2" transform="rotate(8 261 197)" fill="#f4f8fb" stroke="#7f93a6" stroke-width=".8"/>
+        <g><title>パルスオキシメータ（指で SpO₂ を測る）</title>
+          <rect x="309" y="197.5" width="14" height="11" rx="3" fill="#1b2835" stroke="#7f93a6"/><circle id="bed-oxi" cx="316" cy="203" r="2.6" fill="#ff4d4d"/>
+          <path d="M323 203 C384 192 440 132 446 83" fill="none" stroke="#7f93a6" stroke-width="1" opacity=".55"/></g>
+        <g fill="none" stroke="#7b8ea1" stroke-width="2.5" opacity=".6"><rect x="330" y="186" width="118" height="30" rx="8"/><path d="M369 186v30M409 186v30"/></g>
+      </g>
+      <!-- 点滴スタンドとポンプ -->
+      <g id="g-iv"><title>輸液（晶質液）：投与中は滴が落ち、バッグの残りが減ります</title>
+        <line x1="48" y1="20" x2="48" y2="304" stroke="#6a7885" stroke-width="3.5"/><line x1="12" y1="24" x2="98" y2="24" stroke="#6a7885" stroke-width="3.5" stroke-linecap="round"/>
+        <path d="M26 306h44" stroke="#6a7885" stroke-width="3.5" stroke-linecap="round"/><circle cx="28" cy="310" r="4" fill="#0b1016" stroke="#5b6976"/><circle cx="68" cy="310" r="4" fill="#0b1016" stroke="#5b6976"/>
+        <path d="M29 24v6" stroke="#6a7885" stroke-width="1.5"/>
+        <path d="M14 30h30v34q-15 12-30 0z" fill="#0f2730"/>
+        <g clip-path="url(#cBag)"><rect id="bed-baglevel" x="14" y="34" width="30" height="46" fill="#4fd1e8" opacity=".7"/></g>
+        <path d="M14 30h30v34q-15 12-30 0z" fill="none" stroke="#8fe3f2" stroke-width="1.4"/>
+        <path d="M29 70v6" stroke="#8fe3f2" stroke-width="1.4"/>
+        <rect x="25" y="76" width="8" height="19" rx="3" fill="#0f2730" stroke="#8fe3f2"/>
+        <circle id="bed-drop" cx="29" cy="79" r="2.2" fill="#8fe3f2"/>
+        <path d="M29 95v9" stroke="#4fd1e8" stroke-width="1.6"/>
+        <rect x="10" y="104" width="76" height="34" rx="5" fill="#0d1721" stroke="#34475a" stroke-width="1.5"/>
+        <rect x="14" y="109" width="56" height="15" rx="2" fill="#06202a" stroke="#1f5a6b"/>
+        <text x="42" y="120.3" text-anchor="middle" class="bl" style="fill:#7fe9f7;font-weight:700" id="bed-inf">停止</text>
+        <circle cx="77.5" cy="112.5" r="2.4" fill="#3ddc84"/><circle cx="77.5" cy="120.5" r="2.4" fill="#55606b"/>
+        <text x="15" y="134" class="bs">輸液ポンプ</text>
+        <g id="bed-auto" style="display:none"><rect x="54" y="125.5" width="30" height="11" rx="3" fill="#ffd23f"/><text x="69" y="134" text-anchor="middle" class="tagauto">自動</text></g>
+        <path id="bed-ivline" d="M40 138 C40 262 196 264 261 201" fill="none" stroke="#4fd1e8" stroke-width="1.8" opacity=".3"/></g>
+      <g id="g-abx" opacity="0"><title>抗菌薬（投与済み）</title>
+        <path d="M70 24v6" stroke="#6a7885" stroke-width="1.5"/>
+        <path d="M58 30h24v26q-12 10-24 0z" fill="#1d4a2e" stroke="#7be0a6" stroke-width="1.4"/>
+        <path d="M70 60 C70 92 52 86 50 104" fill="none" stroke="#3ddc84" stroke-width="1.5" opacity=".8"/>
+        <text x="58" y="78" class="bl" style="fill:#7be0a6">抗菌薬 ✓</text></g>
+      <g id="g-ne"><title>ノルアドレナリン（昇圧薬）のシリンジポンプ。γ は μg/kg/min</title>
+        <rect x="10" y="148" width="76" height="36" rx="5" fill="#0d1721" stroke="#34475a" stroke-width="1.5"/>
+        <rect x="15" y="153" width="34" height="8" rx="2" fill="#22313f" stroke="#7f93a6" stroke-width=".8"/><rect x="17" y="155" width="18" height="4" fill="#ff8a5a" opacity=".8"/><rect x="49" y="155.5" width="14" height="3" fill="#7f93a6"/>
+        <circle id="bed-nelamp" cx="76" cy="157" r="3.2" fill="#55606b"/>
+        <text x="15" y="172" class="bs">昇圧薬</text><text x="15" y="181" class="bs" id="bed-ne">OFF</text>
+        <path id="bed-neline" d="M86 166 C124 250 206 256 263 202" fill="none" stroke="#ff8a5a" stroke-width="1.5" opacity=".15"/></g>
+      <!-- 尿バッグ（ベッドの下） -->
+      <g id="g-uo"><title>尿バッグ（たまった尿の量。目盛りは 500 mL ごと）</title>
+        <path d="M352 215 C352 244 353 250 353 266" fill="none" stroke="#c9b458" stroke-width="1.6"/>
+        <rect x="336" y="266" width="34" height="40" rx="5" fill="#0d1721" stroke="#7f93a6"/>
+        <rect id="bed-uolevel" x="338" y="304" width="30" height="0" fill="#ffd23f" opacity=".8"/>
+        <path d="M336 279h6M336 292h6" stroke="#7f93a6"/>
+        <text x="376" y="290" class="bl" id="bed-uo">尿 0 mL</text></g>
+    </svg>
+    <div id="bed-tags"></div>
+  </div>
+  <div class="mid">
+    <div class="tiles">
+      <div class="tile c-abp" id="t-abp" title="平均血圧（MAP）。臓器に血液を送る圧の目安。小さい数字は 上/下 の血圧。65 未満で赤く点滅。下の棒の緑が目標（65 以上）"><div class="lbl"><b>平均血圧</b> <span class="art" id="a-abp"></span><span>mmHg</span></div><div class="val" id="v-abp">--</div><div class="st" id="s-abp"></div><div class="rb" id="rb-map"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-lab" id="t-lac" title="乳酸。血のめぐりが悪いと上がる。30分ごとの採血の値。2 未満が目標、4 以上で赤く点滅。下の棒の緑が目標の範囲"><div class="lbl"><b>乳酸</b> <span id="lab-t">mmol/L</span></div><div class="val" id="v-lac">--</div><div class="st" id="s-lac"></div><div class="rb" id="rb-lac"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-hr" id="t-hr" title="心拍数（HR）。1分間の脈の数。130 を超えると赤く点滅。下の棒の緑は 60〜100"><div class="lbl"><b>心拍数</b> <span>/分</span></div><div class="val" id="v-hr">--</div><div class="st" id="s-hr"></div><div class="rb" id="rb-hr"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-spo2" id="t-spo2" title="酸素飽和度（SpO₂）。血液の酸素の量。90% 未満で赤く点滅。輸液が多すぎると下がる。下の棒の緑は 92 以上"><div class="lbl"><b>酸素飽和度</b> <span class="art" id="a-spo2"></span><span>SpO₂</span></div><div class="val" id="v-spo2">--</div><div class="st" id="s-spo2"></div><div class="rb" id="rb-spo2"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-rr" id="t-uo" title="尿量（15分平均）。腎臓に血液が届いている目安。入室1時間以降、体重あたり 0.5 mL/時 未満で赤く点滅。下の棒の緑が目標"><div class="lbl"><b>尿量</b> <span>mL/時</span></div><div class="val" id="v-uo">--</div><div class="st" id="s-uo"></div><div class="rb" id="rb-uo"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-cvp" title="一回拍出量 SV（心臓が1回に送り出す量 mL）／心拍出量 CO（L/分）／SVV（%）。SVV が 12% 以上なら輸液が効きやすい目安"><div class="lbl"><b>心臓の拍出</b> <span>SV</span></div><div class="val" id="v-sv">--</div><div class="st" id="s-sv"></div></div>
+      <div class="tile c-rr" title="呼吸数（1分あたり）と体温。下の棒は呼吸数で、緑は 12〜22"><div class="lbl"><b>呼吸数 / 体温</b></div><div class="val" id="v-rr">--</div><div class="st" id="s-rr"></div><div class="rb" id="rb-rr"><i class="z"></i><i class="m"></i></div></div>
+      <div class="tile c-cvp" title="中心静脈圧（CVP）。これだけでは輸液が効くかどうかは決めない（SSCG）。下の棒の緑は 2〜12（参考）"><div class="lbl"><b>中心静脈圧</b> <span>CVP</span></div><div class="val" id="v-cvp">--</div><div class="st" id="s-cvp"></div><div class="rb" id="rb-cvp"><i class="z"></i><i class="m"></i></div></div>
+    </div>
+    <div class="box" id="goals"><div class="ghead"><h2>治療の目標</h2><span class="sub" id="goal-count"></span><div class="gbar"><i id="goal-bar" style="width:0"></i></div></div>
+      <div id="goal-list"></div></div>
+  </div>
+  <div id="karte">
+    <div class="ktabs" id="ktabs">
+      <button data-k="flow" class="on" onclick="showTab('flow')">経過表</button><button data-k="trend" onclick="showTab('trend')">トレンド</button>
+      <button data-k="orders" onclick="showTab('orders')">指示歴</button><button data-k="labs" onclick="showTab('labs')">検査</button>
+      <button data-k="notes" onclick="showTab('notes')">経過記録</button><span class="sp"></span>
+      <button id="k-all" class="kall" onclick="toggleAll()" title="呼吸数・CVP・SV・水分バランスの行も表示する">すべての項目</button>
+      <span class="kinfo" id="k-info">架空の症例・自動で更新</span></div>
+    <div class="kbody" id="k-flow"><div class="sub" style="color:#5b6b79">症例を開始すると、ここに経過表（時刻ごとの測定値と処置、上の行に平均血圧・心拍数・乳酸のグラフ）が出ます。</div></div>
+    <div class="kbody charts" id="k-trend" hidden>
+      <canvas id="c-map"></canvas>
+      <canvas id="c-hr"></canvas>
+      <canvas id="c-spo2"></canvas>
+    </div>
+    <div class="kbody" id="k-orders" hidden></div>
+    <div class="kbody" id="k-labs" hidden></div>
+    <div class="kbody" id="k-notes" hidden></div>
+  </div>
+  <aside>
+    <div class="box" id="assist">
+      <div class="assist-head"><span class="bigav" id="av-ai"></span>
+        <div class="col"><h2>AIアシスタント「<span class="nm-ai">ソラ</span>」 <span class="sub" id="assist-mode" style="font-weight:400"></span></h2>
+          <div class="saying" id="say-ai">症例の開始を待っています</div></div>
+        <button id="b-cds" onclick="askCDS()" title="いまの状態について SSCG 2026 に基づく提案を求める">今すぐ相談</button></div>
+      <div id="chat"><div class="sub" id="chat-empty">症例を開始すると、AIアシスタントが状態を読んで提案します。</div></div>
+    </div>
+    <div class="box" id="ops">
+      <div class="otabs" id="otabs"><button data-o="time" class="on" onclick="showOps('time')">時間</button><button data-o="order" onclick="showOps('order')">指示（医師）</button>
+        <button data-o="io" onclick="showOps('io')">水分・薬剤</button><button data-o="log" onclick="showOps('log')">記録</button></div>
+      <div class="obody" id="o-time">
+        <div class="row" id="speeds">
+          <button data-s="1" onclick="order({kind:'control',speed:1})">1倍</button>
+          <button data-s="10" onclick="order({kind:'control',speed:10})">10倍</button>
+          <button data-s="60" onclick="order({kind:'control',speed:60})">60倍</button>
+          <button data-s="300" onclick="order({kind:'control',speed:300})" title="1秒で5分進む。見せ場では自動で10倍に落とします">300倍</button>
+          <button id="b-pause" onclick="order({kind:'control',paused:!state.paused})">一時停止</button>
+        </div>
+      </div>
+      <div class="obody" id="o-order" hidden>
+        <div class="row">晶質液
+          <button onclick="order({kind:'bolus',ml:250,minutes:10})">250mL/10分</button>
+          <button onclick="order({kind:'bolus',ml:500,minutes:15})">500mL/15分</button>
+          <button onclick="order({kind:'bolus',ml:1000,minutes:30})">1L/30分</button></div>
+        <div class="row">維持 <input id="i-maint" type="number" min="0" max="500" step="10" value="80"> mL/h
+          <button onclick="order({kind:'maintenance',ml_h:+val('i-maint')})">設定</button>
+          <span style="flex:1"></span>FiO₂ <select id="i-fio2">
+            <option>0.21</option><option>0.3</option><option selected>0.4</option><option>0.5</option>
+            <option>0.6</option><option>0.8</option><option>1.0</option></select>
+          <button onclick="order({kind:'fio2',fio2:+val('i-fio2')})">設定</button></div>
+        <div class="row"><span title="ノルアドレナリン（昇圧薬）。γ＝μg/kg/分">NAd</span> <input id="i-ne" type="number" min="0" max="1" step="0.01" value="0.10"> γ
+          <button onclick="order({kind:'norepinephrine',dose:+val('i-ne')})">設定</button>
+          <button onclick="order({kind:'norepinephrine',dose:0})">中止</button>
+          <span style="flex:1"></span><button id="b-abx" onclick="order({kind:'antibiotics'})">抗菌薬 投与</button></div>
+      </div>
+      <div class="obody" id="o-io" hidden>
+        <dl>
+          <dt>投与中</dt><dd id="d-inf">--</dd>
+          <dt>累積 IN</dt><dd id="d-in">--</dd>
+          <dt>累積 尿</dt><dd id="d-out">--</dd>
+          <dt>バランス</dt><dd id="d-bal">--</dd>
+          <dt>IN（mL/kg）</dt><dd id="d-inkg">--</dd>
+          <dt>NAd</dt><dd id="d-ne">--</dd>
+          <dt>FiO₂</dt><dd id="d-fio2">--</dd>
+          <dt>抗菌薬</dt><dd id="d-abx">未投与</dd>
+        </dl>
+      </div>
+      <div class="obody" id="o-log" hidden><ol id="log"></ol></div>
+    </div>
+  </aside>
+</main>
+<div id="caption"><div class="cap-head"><b>▶ デモ再生中</b><span id="cap-mode">自動で進みます<br>（提案は見本）</span></div><div id="cap-text"></div>
+  <button id="cap-stop" onclick="stopDemo()">デモを止める</button></div>
+<footer><span>パイロット版 v0.2。研究用の試作です。臨床では使えません。患者はすべて架空です。医療機器ではありません。音は出しません。</span><span class="sp"></span>
+  <div class="ehr-sys"><span id="slow"></span><span id="cds-mode"></span>
+    <span id="cost" title="提案は、決まった規則にもとづく見本です"></span><span id="conn">接続中…</span><span id="sub" hidden></span></div></footer>
+<div id="toasts"></div>
+</div>
+<!-- ================= オープニング（題名の画面とムービー。音は出さない。絵は自作） ================= -->
+<div id="opening" hidden>
+  <div class="op-stage" id="op-stage">
+    <svg class="op-ecg" viewBox="0 0 1280 200" aria-hidden="true"><path id="op-ecg-path" d=""/></svg>
+    <div class="op-sc" id="op-title">
+      <div class="op-logo a1">仮想ICU<small id="op-sub">敗血症性ショックの仮想患者と、診療ガイドラインにもとづく提案</small></div>
+      <div class="op-start a2"><button class="go" id="op-go" onclick="openingPlay()">▶ 始める</button>
+        <button class="sk" onclick="openingEnd()">スキップして設定へ</button>
+        <div class="nt">約25秒のオープニングが流れます（音は出ません）。患者はすべて架空です。</div></div>
+    </div>
+    <div class="op-sc" id="op-patient">
+      <div class="op-h a1">仮想患者：敗血症性ショック</div>
+      <div class="op-mon a1">
+        <div class="op-tile t-map" id="op-t-map"><label>平均血圧 mmHg</label><b id="op-n-map">78</b><small>目標 65 以上</small></div>
+        <div class="op-tile t-hr"><label>心拍数 /分</label><b id="op-n-hr">92</b><small>&nbsp;</small></div>
+        <div class="op-tile t-lac" id="op-t-lac"><label>乳酸 mmol/L</label><b id="op-n-lac">1.8</b><small>2 未満が正常</small></div>
+      </div>
+    </div>
+<!-- op-full:end -->
+    <div class="op-sc" id="op-guide">
+      <div class="op-h a1">診療ガイドラインにもとづく提案</div>
+      <div class="op-flow" style="grid-template-columns:400px 90px 1fr 0 0">
+        <div class="op-in"><div class="op-card a1"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="#cfe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/></svg></i><span>敗血症の診療ガイドライン<small>推奨には番号が付いています</small></span></div>
+          <div class="op-card a2"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" fill="none" stroke="#cfe6ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 2.5 5-6.5"/></svg></i><span>患者のいまの状態<small>血圧・乳酸・尿量・これまでの治療</small></span></div></div>
+        <div class="op-arrow a3">➜</div>
+        <div class="op-out a4"><div class="t">提案の見本（根拠の推奨番号つき）</div><b>抗菌薬を投与</b><em>#16 #7</em><div class="nt">この版の提案は、決まった規則にもとづく見本です</div></div>
+      </div>
+    </div>
+    <div class="op-sc" id="op-try">
+      <div class="op-h a1">自分で治療を試せます</div>
+      <div class="op-tools"><div class="op-tool p1"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><path d="M12 2.5C8.5 7.5 5.5 10.8 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 10.8 15.5 7.5 12 2.5z" fill="#4aa8ff"/><path d="M9 14.5a3 3 0 0 0 2.4 3" fill="none" stroke="#d6ecff" stroke-width="1.4" stroke-linecap="round"/></svg></i>輸液</div><div class="op-tool p2"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><g transform="rotate(45 12 12)" fill="none" stroke="#cfe6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="6" width="6" height="11" rx="1" fill="#16405a"/><rect x="9.9" y="10.5" width="4.2" height="5.6" fill="#ff8f6b" stroke="none"/><path d="M12 17v4.5M8 6h8M12 6V2.5M9.5 2.5h5"/></g></svg></i>昇圧薬</div><div class="op-tool p3"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><g transform="rotate(-45 12 12)"><rect x="3" y="8" width="18" height="8" rx="4" fill="#f4f6f8"/><path d="M12 8h5a4 4 0 0 1 0 8h-5z" fill="#ff6b6b"/></g></svg></i>抗菌薬</div><div class="op-tool p4"><i><svg viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true"><circle cx="12" cy="12" r="9.6" fill="none" stroke="#7fd4c1" stroke-width="1.8"/><text x="10.4" y="16.2" text-anchor="middle" font-size="11.5" font-weight="800" fill="#7fd4c1" font-family="Arial, sans-serif">O</text><text x="16.6" y="18.2" text-anchor="middle" font-size="6.5" font-weight="800" fill="#7fd4c1" font-family="Arial, sans-serif">2</text></svg></i>酸素</div></div>
+      <div class="op-effect a5">平均血圧 <b id="op-n-map2">58</b> mmHg</div>
+    </div>
+    <div class="op-sc" id="op-end">
+      <div class="op-endt a1">仮想ICU</div>
+      <div class="op-endn a2" id="op-endn">患者は、すべて架空です。<br>研究用の試作で、臨床の判断には使えません。医療機器ではありません。</div>
+    </div>
+    <div class="op-cap" id="op-cap"></div>
+    <div class="op-bar"><i id="op-prog"></i></div>
+    <button id="op-skip" onclick="openingEnd()">スキップ ▸▸</button>
+  </div>
+</div>
+<div id="promo-end" hidden><b id="promo-title">仮想ICU パイロット版</b><p id="promo-note">研究用の試作です。臨床の判断には使えません。<br>患者はすべて架空で、実在の患者のデータは含みません。医療機器ではありません。</p><p id="promo-more" hidden>患者の動きは簡略化したモデルによるもので、定量的な妥当性は検証の途中です。</p><p id="promo-pat">関連する特許：特開2025-023689</p>
+  <p id="promo-en" hidden>Virtual ICU (pilot version): a fictitious patient with septic shock and guideline-based example suggestions.<br>Research prototype. Not for clinical use. Not a medical device. No real patient data.</p></div>
+<div id="offline"><div>止まっています。ページを読み込み直してください。</div></div>
+<div id="elsewhere"><div>この画面は、別の窓で開いています。<br>この窓は閉じて構いません。<br><button class="primary" style="margin-top:12px" onclick="takeWindow()">この窓で使う</button></div></div>
+<dialog id="setup">
+  <div class="hero"><span class="bigav" id="hero-ai"></span>
+    <div><h3 style="margin:0">仮想ICU パイロット版 — 症例の設定</h3>
+    <p>架空の敗血症性ショック患者を治療します。AIアシスタント「<span class="nm-ai">ソラ</span>」が提案します（この版の提案は、規則ベースの見本です）。</p><p style="font-size:12px;color:var(--muted);margin:4px 0 0">研究用の試作です。臨床では使えません。患者はすべて架空です。医療機器ではありません。</p></div></div>
+  <div class="demo-cta"><button class="primary big" onclick="startDemo()">▶ デモを見る</button>
+    <span style="flex:1">操作しなくても、字幕つきで1症例が自動で進みます（約4分）。重症・60倍・見本の支援で進みます。</span></div>
+  <div class="or">または、自分で設定して始める</div>
+  <div class="fs"><div class="t">患者の重症度</div><div class="opt" id="opt-preset"></div></div>
+  <div class="fs"><div class="t">時間の速さ（あとから右下の「時間」でも変えられます）</div><div class="opt" id="opt-speed"></div></div>
+  <div class="fs"><div class="t">意思決定支援（SSCG 2026 に基づく提案）</div><div class="opt" id="opt-cds"></div></div>
+  <div class="fs" style="display:flex;gap:10px;align-items:center"><div class="t" style="margin:0">乱数シード（空欄なら毎回ちがう患者。同じ数字なら同じ経過を再現）</div>
+    <input id="i-seed" type="number" min="0" style="width:110px" placeholder="例：1"></div>
+  <div class="row" style="margin-top:14px"><button class="primary" onclick="startCase()">この設定で開始</button>
+    <button onclick="$('setup').close()">キャンセル</button>
+    <button class="linklike" style="margin-left:auto" onclick="openingReplay()">オープニングをもう一度見る</button></div>
+</dialog>
+<dialog id="summary">
+  <h3 style="margin-top:0">症例のまとめ</h3>
+  <div id="sum-body">読み込み中…</div>
+  <form method="dialog" style="margin-top:8px"><button>閉じる</button></form>
+</dialog>
+<dialog id="confirm">
+  <p id="confirm-text" style="margin-top:0"></p>
+  <div class="row"><button class="primary" id="confirm-ok">はい</button><button id="confirm-ng">いいえ</button></div>
+</dialog>
+<dialog id="help">
+  <h3>使い方</h3>
+  <ol>
+    <li>架空の敗血症性ショック患者が1秒ごとに変化します。右下の「時間」で1倍・10倍・60倍・300倍を選べます。</li>
+    <li>右下の「指示（医師）」で輸液・ノルアドレナリン・抗菌薬・FiO₂を入れると、すぐに病態に反映されます。</li>
+    <li>「意思決定支援」は SSCG 2026 を根拠に提案します（仮想時間15分ごと＋「今すぐ提案」）。提案ごとに「採用／却下」を記録できます。</li>
+    <li>「▶ デモ」を押すと、操作しなくても字幕つきで1症例が進みます（約4分）。</li>
+    <li>画面の上の帯は、患者のいまの状態と、いま行われていること、次にすることを言葉で示します。「治療の目標」は4つの目標の達成を示します。</li>
+    <li>帯の左の顔と、経過表の「総合」の行は、総合スコアです（下の「総合スコア（顔）」を参照）。数字を読まなくても、いま重いか、良くなっているかが分かります。</li>
+    <li>AIアシスタントの提案は、この版では<b>規則ベースの見本</b>です（大規模言語モデルは呼びません）。#番号 は、診療ガイドライン SSCG 2026 の推奨の番号です（本文は入れていません）。</li>
+    <li>記録は保存しません。「まとめ」で、その症例の経過を見られます。ページを閉じると消えます。</li>
+    <li>画面は1枚に収まるように、窓の大きさに合わせて自動で拡大・縮小します。「全画面」（キー P または F）で発表用の全画面表示になります。</li>
+    <li>下の「経過表」は、時刻ごとの値と処置を並べた表です。グラフの行で、平均血圧・心拍数・乳酸の動きと処置の時刻を同じ時間軸で見られます。「すべての項目」で呼吸数・CVP・SV・水分バランスも出ます。</li>
+    <li>左上の絵は患者と治療の様子です。顔色は血圧、頬は体温、唇は SpO₂ に連動し、点滴・昇圧薬・抗菌薬・酸素・尿が表示されます。</li>
+  </ol>
+  <h3>総合スコア（顔）</h3>
+  <div class="fkey" id="help-faces"></div>
+  <table class="ftab"><thead><tr><th>項目</th><th>0点</th><th>1点</th><th>2点</th><th>3点</th><th>4点</th></tr></thead><tbody>
+    <tr><td>平均血圧（直近2分, mmHg）</td><td>65以上</td><td>—</td><td>—</td><td>55〜64</td><td>55未満</td></tr>
+    <tr><td>乳酸（mmol/L）</td><td>2未満</td><td>2〜3.9</td><td>—</td><td>4以上</td><td>—</td></tr>
+    <tr><td>心拍数（/分）</td><td>100以下</td><td>101〜130</td><td>131以上</td><td>—</td><td>—</td></tr>
+    <tr><td>SpO₂（%）</td><td>92以上</td><td>90〜91</td><td>90未満</td><td>—</td><td>—</td></tr>
+    <tr><td>尿量（入室1時間以降）</td><td>0.5 mL/kg/時 以上</td><td>0.5 未満</td><td>—</td><td>—</td><td>—</td></tr>
+  </tbody></table>
+  <p class="sub">色＝合計の点数（緑 0〜1点、黄 2〜5点、赤 6点以上、または平均血圧 65 未満）。表情＝15分前と比べた向き（点数が下がれば笑顔、同じなら真顔、上がれば困り顔。同点で平均血圧が目標未満のときは、5 mmHg 以上の動きで決めます）。この仮想ICUの表示用の目安で、検証された臨床スコアではありません（SOFA や NEWS とは別物）。</p>
+  <h3>用語</h3>
+  <dl class="gloss">
+    <dt>敗血症性ショック</dt><dd>重い感染症で血管が広がり、血圧が下がって全身に血液が届かなくなった状態。</dd>
+    <dt>平均血圧（MAP）</dt><dd>臓器に血液を送る圧の目安。65 mmHg 以上が目標。</dd>
+    <dt>乳酸</dt><dd>血のめぐりが悪いと増える。2 mmol/L 未満が正常。下がれば治療が効いている。</dd>
+    <dt>SV・SVV</dt><dd>SV は心臓が1回に送り出す血液の量。SVV はその呼吸による変動で、大きいほど輸液が効きやすい。</dd>
+    <dt>晶質液</dt><dd>点滴に使う基本の輸液。</dd>
+    <dt>ノルアドレナリン</dt><dd>血管を締めて血圧を上げる薬（昇圧薬）。γ は μg/kg/分。</dd>
+    <dt>SSCG 2026</dt><dd>敗血症の国際的な診療ガイドライン。#番号 は推奨の番号。</dd>
+  </dl>
+  <h3>この版について</h3>
+  <p class="sub">仮想ICU パイロット版 v0.2（2026-12-11）。作成：松本 寿健（大阪大学大学院医学系研究科 救急医学）。関連する特許：特開2025-023689。<br>研究・教育目的での試用のための、開発途中の試作です。臨床の判断には使えません。患者はすべて架空で、実在の患者のデータは含みません。医療機器ではありません。患者の動きは簡略化したモデルによるもので、定量的な妥当性は検証の途中です。このページは通信をしません（入力した内容や操作は、どこにも送られません）。無断での転載・再配布はご遠慮ください。</p>
+  <h3>キーボード</h3>
+  <p><kbd>Space</kbd> 一時停止／再開　<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 速さ（1・10・60・300倍）　<kbd>A</kbd> 抗菌薬　<kbd>B</kbd> 晶質液 250 mL　<kbd>P</kbd> <kbd>F</kbd> 全画面　<kbd>?</kbd> 使い方</p>
+  <p class="sub">研究用シミュレータです。臨床では使えません。アラームは色だけで知らせます。</p>
+  <form method="dialog"><button>閉じる</button></form>
+</dialog>
+<div id="rec-ptr"><i></i><svg viewBox="0 0 30 30" width="30" height="30"><path d="M4 3l0 20 5.2-4.6 3.6 8 3.4-1.5-3.6-7.9 7 0z" fill="#fff" stroke="#10161d" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+<div id="bye" style="display:none;padding:40px;text-align:center">終了しました。このタブは閉じて構いません。もう一度使うときはアプリを開いてください。</div>
+<script>
+/* 仮想ICU パイロット版：ブラウザの中だけで動くモデル（サーバなし）。
+ *
+ * もとのアプリでは Python のサーバ（server.py、sim/patient.py、face.py、cds/llm.py の規則ベースの見本）がしている処理を、
+ * 同じ式のまま JavaScript に写したもの。画面（index.html）は、サーバと話すつもりで fetch と EventSource を使うので、
+ * その2つをこのファイルが受け持つ（通信はしない）。tools/build_pilot.py が、公開用の1つのファイルに組み込む。
+ *
+ * 入れていないもの：大規模言語モデルの呼び出し、診療ガイドラインの本文、症例の記録の保存。
+ * 研究用の試作。臨床では使えない。患者はすべて架空。
+ */
+(function () {
+  'use strict';
+  const SCENARIO = {"_note": "架空の仮想患者。実在患者のデータは含まない。", "id": "VP-001", "label": "60歳代・体重70kg相当・肺炎由来の敗血症性ショック（架空）", "weight_kg": 70, "seed": 20261121, "initial": {"severity": 0.7, "intravascular_deficit_ml": 400, "interstitial_excess_ml": 0, "lactate": 4.5, "temperature": 38.9, "hb": 11.0, "fio2": 0.4, "hr": 112}, "disease": {"progression_per_h": 0.1, "abx_delay_h": 1.0, "abx_resolution_per_h": 0.06}, "physiology": {"sv_max_ml": 100, "starling_k_mmHg": 5.0, "venous_compliance_ml_per_mmHg": 150, "stressed_volume_normal_ml": 1575, "rvr_mmHg_min_per_L": 0.8, "svr_normal_mmHg_min_per_L": 17.8, "arterial_compliance_ml_per_mmHg": 1.75, "leak_k_per_min": 0.008, "lactate_clearance_per_h": 0.8}};
+  const PRESETS = {
+    moderate: { label: '中等症', severity: 0.60, intravascular_deficit_ml: 300, lactate: 3.0 },
+    severe: { label: '重症', severity: 0.70, intravascular_deficit_ml: 400, lactate: 4.5 },
+    critical: { label: '最重症', severity: 0.78, intravascular_deficit_ml: 600, lactate: 6.0 },
+  };
+  const LAB_INTERVAL_S = 1800, BIN_S = 300, BIN_KEYS = ['map', 'hr', 'spo2', 'cvp', 'sv', 'rr'], SUB_S = 10, MAX_SPEED = 300;
+  const CDS_INTERVAL_S = 900;
+  const clamp = (x, lo, hi) => x < lo ? lo : x > hi ? hi : x;
+  const r1 = x => Math.round(x * 10) / 10;
+  const copy = o => JSON.parse(JSON.stringify(o));
+  const hm = s => { s = Math.floor(s); return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0'); };
+  const median = v => { if (!v.length) return null; const a = v.slice().sort((p, q) => p - q), n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; };
+
+  // ---------- 乱数（測定値のゆらぎ用。同じ番号なら同じ並び） ----------
+  function RNG(seed) {
+    let a = seed >>> 0, spare = null;
+    const u = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    return {
+      random: u, uniform: (lo, hi) => lo + (hi - lo) * u(), choice: arr => arr[Math.floor(u() * arr.length)],
+      gauss: (m, s) => {
+        if (spare !== null) { const v = spare; spare = null; return m + s * v; }
+        let x, y, r; do { x = 2 * u() - 1; y = 2 * u() - 1; r = x * x + y * y; } while (r >= 1 || r === 0);
+        const f = Math.sqrt(-2 * Math.log(r) / r); spare = y * f; return m + s * x * f;
+      },
+    };
+  }
+
+  // ---------- 仮想患者の生理モデル（sim/patient.py と同じ式） ----------
+  class Patient {
+    constructor(sc, seed) {
+      const ini = sc.initial; this.dz = sc.disease; this.p = sc.physiology;
+      this.w = +sc.weight_kg; this.rng = RNG(seed === null || seed === undefined ? sc.seed : seed);
+      this.t = 0; this.S = +ini.severity; this.Eb = -ini.intravascular_deficit_ml; this.Ei = +ini.interstitial_excess_ml;
+      this.lac = +ini.lactate; this.temp = +ini.temperature; this.hr = +ini.hr; this.fio2 = +ini.fio2;
+      this.vb_ref = 70 * this.w; this.hb_mass = ini.hb * (this.vb_ref + this.Eb);
+      this.ne = 0; this.ne_eff = 0; this.maint_ml_h = 0; this.infusions = []; this.abx_t = null;
+      this.cum_in = 0; this.cum_urine = 0; this.cum_insensible = 0; this.uo_ml_h = 0; this.artifact = null;
+      this.h = this.hemo(this.hr);
+    }
+    neFrac() { const n = this.ne_eff; return n / (n + 0.30); }
+    svCurve() {
+      const contr = (1 - 0.3 * this.S) * (1 + 0.10 * this.neFrac()), svmax = this.p.sv_max_ml * contr, k = this.p.starling_k_mmHg;
+      return c => Math.max(3.0, svmax * (1 - Math.exp(-c / k)));
+    }
+    hemo(hr) {
+      const p = this.p, f = this.neFrac();
+      const svr = p.svr_normal_mmHg_min_per_L * (1 - 0.5 * this.S) * (1 + 0.9 * f * (1 - 0.4 * this.S));
+      const vs = p.stressed_volume_normal_ml + this.Eb - 200 * this.S + 250 * f;
+      const pmsf = Math.max(vs, 0) / p.venous_compliance_ml_per_mmHg, rvr = p.rvr_mmHg_min_per_L, sv = this.svCurve();
+      let lo = -5.0, hi = Math.max(pmsf, -4.0) + 0.01;
+      for (let i = 0; i < 50; i++) { const c = (lo + hi) / 2; if (hr * sv(c) / 1000 - (pmsf - c) / rvr > 0) hi = c; else lo = c; }
+      const cvp = (lo + hi) / 2, s = sv(cvp), co = hr * s / 1000, map = co * svr + cvp, pp = s / p.arterial_compliance_ml_per_mmHg, dbp = map - pp / 3;
+      const svv = clamp((sv(cvp + 0.5) - sv(cvp - 0.5)) / s * 100, 2.0, 40.0);
+      return { cvp, sv: s, co, map, sbp: dbp + pp, dbp, svr, svv, pmsf };
+    }
+    order(kind, kw) {
+      if (kind === 'bolus') {
+        const ml = +(kw.ml ?? 250), minutes = +(kw.minutes ?? 10);
+        this.infusions.push({ rate_ml_min: ml / Math.max(minutes, 1 / 60), remaining_ml: ml, label: kw.label || 'bolus' });
+        return { kind, ml, minutes };
+      }
+      if (kind === 'maintenance') { this.maint_ml_h = clamp(+kw.ml_h, 0, 500); return { kind, ml_h: this.maint_ml_h }; }
+      if (kind === 'norepinephrine') { this.ne = clamp(+kw.dose, 0, 1.0); return { kind, dose: this.ne }; }
+      if (kind === 'antibiotics') { if (this.abx_t === null) this.abx_t = this.t; return { kind, given_at_s: this.abx_t }; }
+      if (kind === 'cancel_infusions') {
+        const label = kw.label || 'bolus', left = this.infusions.filter(i => i.label === label).reduce((a, i) => a + i.remaining_ml, 0);
+        this.infusions = this.infusions.filter(i => i.label !== label);
+        return { kind, label, canceled_ml: Math.round(left) };
+      }
+      if (kind === 'fio2') { this.fio2 = clamp(+kw.fio2, 0.21, 1.0); return { kind, fio2: this.fio2 }; }
+      throw new Error('unknown order: ' + kind);
+    }
+    infusionRate() { return this.maint_ml_h + 60 * this.infusions.reduce((a, i) => a + i.rate_ml_min, 0); }
+    step(dt) {
+      const dz = this.dz, p = this.p, dth = dt / 3600, dtm = dt / 60;
+      if (this.abx_t !== null && this.t - this.abx_t >= dz.abx_delay_h * 3600) this.S -= dz.abx_resolution_per_h * this.S * dth;
+      else this.S += dz.progression_per_h * (1 - this.S) * dth;
+      this.S = clamp(this.S, 0.02, 0.98);
+      this.ne_eff += (this.ne - this.ne_eff) * dt / 60;
+      let vin = this.maint_ml_h / 60 * dtm;
+      for (const inf of this.infusions) { const v = Math.min(inf.rate_ml_min * dtm, inf.remaining_ml); inf.remaining_ml -= v; vin += v; }
+      this.infusions = this.infusions.filter(i => i.remaining_ml > 1e-6);
+      const h = this.hemo(this.hr);
+      const hrTarget = 70 + 0.9 * (80 - h.map) + 10 * (this.temp - 37) + 15 * this.S;
+      this.hr += (clamp(hrTarget, 45, 175) - this.hr) * dt / 20;
+      const leak = p.leak_k_per_min * (1 + 3 * this.S) * (this.Eb - this.Ei / 3.5 + 400 * this.S);
+      const uo = (this.w / 70) * clamp((h.map - 45) / 30, 0, 1.4) * clamp(1 + this.Eb / 800, 0.1, 2.5) * (1 - 0.6 * this.S);
+      const ins = 0.5 * (1 + 0.1 * (this.temp - 37));
+      this.Eb += vin - (leak + uo) * dtm; this.Ei += (leak - ins) * dtm;
+      this.cum_in += vin; this.cum_urine += uo * dtm; this.cum_insensible += ins * dtm;
+      this.uo_ml_h += (uo * 60 - this.uo_ml_h) * dt / 900;
+      const o = this.oxygen(h), do2Crit = 4.5 * this.w, hypo = Math.max(0, (1.4 * do2Crit - o.do2) / do2Crit);
+      const prod = 0.8 * (1 + 2.5 * this.S) + 6 * hypo + 3.0 * Math.max(0, (65 - h.map) / 15);
+      const clear = p.lactate_clearance_per_h * Math.min(1.2, h.co / 5) * (1 - 0.4 * this.S) * this.lac;
+      this.lac = Math.max(0.3, this.lac + (prod - clear) * dth);
+      this.temp += (37 + 2.6 * this.S - this.temp) * dt / 3600;
+      this.t += dt; this.h = this.hemo(this.hr);
+    }
+    advance(seconds) { const n = Math.round(seconds); for (let i = 0; i < n; i++) this.step(1.0); }
+    oxygen(h) {
+      const hb = this.hb_mass / (this.vb_ref + this.Eb), lung = Math.max(0, this.Ei) / 1000 * (0.5 + this.S);
+      const spo2 = clamp(99 - 7 * this.S - 1.5 * Math.pow(lung, 1.3) + 10 * (this.fio2 - 0.4), 60, 100);
+      return { hb, lung_water: lung, spo2, do2: 1.34 * hb * spo2 / 100 * h.co * 10 };
+    }
+    trueState() {
+      const h = this.h, o = this.oxygen(h);
+      const rr = clamp(16 + 10 * this.S + 2 * o.lung_water + 1.5 * Math.max(0, this.lac - 2), 10, 40);
+      return { t_s: Math.round(this.t), hr: this.hr, sbp: h.sbp, dbp: h.dbp, map: h.map, cvp: h.cvp, sv: h.sv, co: h.co, svv: h.svv, svr: h.svr,
+        spo2: o.spo2, rr, temp: this.temp, lactate: this.lac, uo_ml_h: this.uo_ml_h, severity: this.S,
+        fluid_in_ml: this.cum_in, urine_ml: this.cum_urine, balance_ml: this.cum_in - this.cum_urine - this.cum_insensible,
+        ne_dose: this.ne, fio2: this.fio2, infusion_ml_h: this.infusionRate() };
+    }
+    observe() {
+      const r = this.rng, x = this.trueState(), resp = Math.sin(2 * Math.PI * this.t * x.rr / 60);
+      const m = {
+        t_s: x.t_s, hr: Math.round(x.hr + r.gauss(0, 1.0)),
+        sbp: Math.round(x.sbp * (1 + 0.03 * resp * x.svv / 10) + r.gauss(0, 1.5)), dbp: Math.round(x.dbp + r.gauss(0, 1.0)),
+        map: Math.round(x.map + r.gauss(0, 1.0)), cvp: Math.round(x.cvp + r.gauss(0, 0.5)),
+        spo2: Math.round(clamp(x.spo2 + r.gauss(0, 0.4), 50, 100)), rr: Math.round(x.rr + r.gauss(0, 0.8)),
+        temp: r1(x.temp + r.gauss(0, 0.03)), sv: Math.round(x.sv + r.gauss(0, 2.0)), co: r1(x.co + r.gauss(0, 0.1)),
+        svv: Math.round(clamp(x.svv + r.gauss(0, 1.0), 1, 40)), lactate: r1(x.lactate), uo_ml_h: Math.round(x.uo_ml_h), artifact: '',
+      };
+      if (this.artifact && this.t >= this.artifact.until) this.artifact = null;
+      if (this.artifact === null && r.random() < 1 / 1800) {
+        const kind = r.choice(['spo2_dropout', 'aline_flush', 'aline_damped']);
+        const dur = kind === 'spo2_dropout' ? r.uniform(10, 30) : kind === 'aline_flush' ? r.uniform(4, 8) : r.uniform(30, 90);
+        this.artifact = { kind, until: this.t + dur };
+      }
+      if (this.artifact) {
+        const k = this.artifact.kind; m.artifact = k;
+        if (k === 'spo2_dropout') m.spo2 = Math.round(r.uniform(70, 86));
+        else if (k === 'aline_flush') { m.sbp = 300; m.dbp = 280; m.map = 287; }
+        else { const mid = m.map; m.sbp = mid + 6; m.dbp = mid - 4; }
+      }
+      return m;
+    }
+  }
+
+  // ---------- 総合スコア（顔）：face.py と同じ規則 ----------
+  const FACE = { PAST_S: 900, QUIET_S: 120, UO_FROM_S: 3600, MAP_TARGET: 65, MAP_MOVE: 5, MAX: 12, RED: 6, YELLOW: 2, JA: { better: '改善', flat: '横ばい', worse: '悪化' } };
+  function faceScore(v, w) {
+    const t = v.t_s || 0, nn = x => x !== null && x !== undefined;
+    const parts = [
+      { label: '平均血圧', value: v.map, unit: 'mmHg', pts: !nn(v.map) || v.map >= 65 ? 0 : v.map >= 55 ? 3 : 4 },
+      { label: '乳酸', value: v.lactate, unit: 'mmol/L', pts: !nn(v.lactate) || v.lactate < 2 ? 0 : v.lactate < 4 ? 1 : 3 },
+      { label: '心拍数', value: v.hr, unit: '/分', pts: !nn(v.hr) || v.hr <= 100 ? 0 : v.hr <= 130 ? 1 : 2 },
+      { label: 'SpO₂', value: v.spo2, unit: '%', pts: !nn(v.spo2) || v.spo2 >= 92 ? 0 : v.spo2 >= 90 ? 1 : 2 },
+      { label: '尿量', value: v.uo, unit: 'mL/時', pts: nn(v.uo) && t > FACE.UO_FROM_S && v.uo < 0.5 * w ? 1 : 0, note: t > FACE.UO_FROM_S ? '' : '入室1時間までは数えない' },
+    ];
+    const points = parts.reduce((a, p) => a + p.pts, 0), low = nn(v.map) && v.map < FACE.MAP_TARGET;
+    return { points, level: points >= FACE.RED || low ? 'red' : points >= FACE.YELLOW ? 'yellow' : 'green', parts, map: nn(v.map) ? v.map : null };
+  }
+  function faceOf(now, past, w) {
+    const a = faceScore(now, w); let d = 'flat';
+    if ((now.t_s || 0) >= FACE.QUIET_S && past) {
+      const b = faceScore(Object.assign({}, past, { t_s: now.t_s }), w);
+      if (a.points !== b.points) d = a.points < b.points ? 'better' : 'worse';
+      else if (a.map !== null && b.map !== null && !(a.map >= FACE.MAP_TARGET && b.map >= FACE.MAP_TARGET))
+        d = a.map - b.map >= FACE.MAP_MOVE ? 'better' : b.map - a.map >= FACE.MAP_MOVE ? 'worse' : 'flat';
+    }
+    return Object.assign(a, { dir: d, dir_ja: FACE.JA[d], max: FACE.MAX });
+  }
+
+  // ---------- 仮想の ICU（server.py の ICU と同じ流れ。記録の保存と、ステップ3は入れていない） ----------
+  const icu = { base: SCENARIO, scenario: copy(SCENARIO), preset: null, speed: 1, waiting: true, paused: false, seq: 0, caseSeed: null, cdsChoice: 'mock', runNo: 0 };
+  function startCase(seed) {
+    icu.p = new Patient(icu.scenario, seed); icu.latest = {}; icu.history = [];
+    icu.lab = { lactate: r1(icu.p.lac), lab_t_s: 0 }; icu.lactate0 = icu.lab.lactate;
+    icu.bins = []; icu.bin = null; icu.events = []; icu.labs = [[0, icu.lab.lactate]]; icu.notes = []; icu.rows = [];
+    icu.runId = 'pilot-' + (++icu.runNo);
+    icu.cds = icu.cdsChoice === 'off' ? null : { seq: 0, results: [], nextAuto: 0 };
+    publish();
+  }
+  function closeBin(b) {
+    const out = {}; for (const k in b) if (k !== 'vals') out[k] = b[k];
+    out.t0 = b.i * BIN_S; out.t1 = (b.i + 1) * BIN_S;
+    for (const k of BIN_KEYS) { const m = median(b.vals[k]); out[k] = m === null ? null : Math.round(m); }
+    return out;
+  }
+  const allBins = () => icu.bins.concat(icu.bin ? [closeBin(icu.bin)] : []);
+  const faceVals = b => ({ map: b.map, lactate: b.lactate, hr: b.hr, spo2: b.spo2, uo: b.uo, t_s: b.t1 });
+  function faceNow() {
+    const m = icu.latest; if (icu.waiting || !m || m.t_s === undefined) return null;
+    const t = m.t_s, acc = { map: [], hr: [], spo2: [] };
+    for (let i = icu.history.length - 1; i >= 0; i--) {
+      const h = icu.history[i]; if (h.event) continue; if (h.t_s < t - 120) break;
+      if (!h.artifact) for (const k in acc) acc[k].push(h[k]);
+    }
+    const now = { lactate: m.lactate, uo: m.uo_ml_h, t_s: t };
+    for (const k in acc) now[k] = acc[k].length ? Math.round(acc[k].reduce((a, b) => a + b, 0) / acc[k].length) : m[k];
+    const bins = allBins(); let past = null;
+    if (bins.length) past = bins.slice().reverse().find(b => b.t0 < t - FACE.PAST_S && t - FACE.PAST_S <= b.t1) || bins[0];
+    return faceOf(now, past ? faceVals(past) : null, icu.p.w);
+  }
+  function publish() {
+    const p = icu.p, m = p.observe(), x = p.trueState();
+    if (m.t_s - icu.lab.lab_t_s >= LAB_INTERVAL_S) { icu.lab = { lactate: r1(x.lactate), lab_t_s: m.t_s }; icu.labs.push([m.t_s, icu.lab.lactate]); }
+    const snap = Object.assign({}, m, {
+      lactate: icu.lab.lactate, lab_t_s: icu.lab.lab_t_s, lactate0: icu.lactate0,
+      fluid_in_ml: Math.round(x.fluid_in_ml), urine_ml: Math.round(x.urine_ml), balance_ml: Math.round(x.balance_ml), infusion_ml_h: Math.round(x.infusion_ml_h),
+      maint_ml_h: p.maint_ml_h, ne_dose: p.ne, fio2: p.fio2, abx_t_s: p.abx_t, speed: icu.speed, paused: icu.paused, weight_kg: p.w, seq: icu.seq,
+      cds_busy: false, cds_seq: icu.cds ? icu.cds.seq : 0, cds_mode: icu.cds ? 'mock-rules' : null, case_seed: icu.caseSeed,
+      cds_cost: icu.cds ? { calls: 0, usd: 0, jpy: 0, mock: true } : null, waiting: icu.waiting, preset: icu.preset, label: icu.scenario.label || '', run_id: icu.runId,
+    });
+    icu.seq++;
+    if (!icu.waiting && !icu.paused && m.t_s > 0) {
+      const i = Math.floor((snap.t_s - 1) / BIN_S);
+      if (!icu.bin || icu.bin.i !== i) { if (icu.bin) icu.bins.push(closeBin(icu.bin)); icu.bin = { i, vals: Object.fromEntries(BIN_KEYS.map(k => [k, []])) }; }
+      const b = icu.bin;
+      if (!snap.artifact) for (const k of BIN_KEYS) b.vals[k].push(snap[k]);
+      Object.assign(b, { temp: snap.temp, uo: snap.uo_ml_h, lactate: snap.lactate, lab_t_s: snap.lab_t_s, fluid_in: snap.fluid_in_ml, urine: snap.urine_ml,
+        balance: snap.balance_ml, ne: snap.ne_dose, ne_max: Math.max(b.ne_max || 0, snap.ne_dose), fio2: snap.fio2 });
+      icu.rows.push([m.t_s, x.map, x.ne_dose, icu.lab.lactate, x.fluid_in_ml]);
+    }
+    icu.history.push(snap); if (icu.history.length > 7200) icu.history.splice(0, icu.history.length - 7200);
+    icu.latest = Object.assign({}, snap, { trail: [], eff_speed: icu.speed, slow_reason: '', ctrl: null });
+  }
+  function tick() {
+    const trail = [];
+    if (!icu.paused && !icu.waiting) {
+      const eff = icu.speed, n = Math.max(1, Math.ceil(eff / SUB_S));
+      for (let i = 0; i < n; i++) {
+        icu.p.advance(eff / n); publish();
+        const m = icu.latest; trail.push([m.t_s, m.map, m.hr, m.spo2, m.artifact]);
+        if (icu.cds && icu.p.t >= icu.cds.nextAuto) { icu.cds.nextAuto = icu.p.t + CDS_INTERVAL_S; cdsRun('auto'); }
+      }
+    } else publish();
+    icu.latest = Object.assign({}, icu.latest, { trail, eff_speed: icu.speed, slow_reason: '', ctrl: null, face: faceNow() });
+    for (const es of listeners) if (es.onmessage) es.onmessage({ data: JSON.stringify(icu.latest) });
+  }
+  function order(body) {
+    body = Object.assign({}, body); const kind = body.kind; delete body.kind; const by = body.by || 'physician'; delete body.by;
+    let ev;
+    if (kind === 'control') {
+      if ('speed' in body) icu.speed = Math.min(MAX_SPEED, Math.max(1, +body.speed));
+      if ('paused' in body) icu.paused = !!body.paused;
+      ev = { kind, speed: icu.speed, paused: icu.paused };
+    } else if (kind === 'cds_decision') ev = { kind, cds_id: parseInt(body.cds_id, 10), decision: body.decision, note: String(body.note || '').slice(0, 500) };
+    else if (kind === 'case_start') ev = { kind };
+    else ev = icu.p.order(kind, body);
+    Object.assign(ev, { t_s: Math.round(icu.p.t), wall: new Date().toISOString().slice(0, 19), by });
+    icu.history.push({ event: ev, t_s: ev.t_s }); icu.events.push(ev);
+    if (kind === 'control') Object.assign(icu.latest, { speed: icu.speed, paused: icu.paused });
+    return ev;
+  }
+  function newCase(b) {
+    if (b.preset && !PRESETS[b.preset]) throw new Error('重症度の指定が正しくありません');
+    if (b.cds && !['mock', 'off'].includes(b.cds)) throw new Error('この版では、提案は「見本（規則ベース）」か「使わない」だけを選べます');
+    const seed = b.seed === null || b.seed === undefined || b.seed === '' ? null : parseInt(b.seed, 10);
+    icu.caseSeed = seed; icu.paused = false; icu.waiting = !!b.wait;
+    if (b.speed !== null && b.speed !== undefined) icu.speed = Math.min(MAX_SPEED, Math.max(1, +b.speed));
+    const sc = copy(icu.base);
+    if (b.preset) { const pr = PRESETS[b.preset]; for (const k of ['severity', 'intravascular_deficit_ml', 'lactate']) sc.initial[k] = pr[k]; sc.label = `${sc.label}［${pr.label}］`; }
+    icu.scenario = sc; icu.preset = b.preset || null;
+    if (b.cds) icu.cdsChoice = b.cds;
+    startCase(seed);
+    if (!icu.waiting) order({ kind: 'case_start' });
+    return { kind: 'new_case', seed, preset: icu.preset, run_dir: null, waiting: icu.waiting };
+  }
+  function chart() {
+    const bins = allBins(), vals = bins.map(faceVals), w = icu.p.w;
+    return { bin_s: BIN_S, bins: bins.map((b, i) => Object.assign({}, b, { face: faceOf(vals[i], i ? vals[Math.max(0, i - 3)] : null, w) })),
+      events: icu.events.slice(), labs: icu.labs.slice(), cds: icu.notes.slice(), t_s: Math.round(icu.p.t), weight_kg: w, lactate0: icu.lactate0, run_id: icu.runId };
+  }
+  function summary() {
+    const w = icu.p.w, out = { elapsed_s: 0, map65_t_s: null, fluid_ml: 0, fluid_ml_kg: 0, auto_fluid_ml: 0, ne_max: 0, lactate: [], map_now: null, abx_t_s: null,
+      cds: { n: icu.cds ? icu.cds.seq : 0, accept: 0, reject: 0 }, weight_kg: w };
+    const rows = icu.rows;
+    if (rows.length) {
+      const last = rows[rows.length - 1];
+      out.elapsed_s = Math.floor(last[0]); out.fluid_ml = Math.round(last[4]); out.fluid_ml_kg = r1(out.fluid_ml / w); out.map_now = r1(last[1]);
+      let above = null, lastBlock = null;
+      for (const [t, m, ne, lab] of rows) {
+        out.ne_max = Math.max(out.ne_max, ne);
+        if (m >= 65) { if (above === null) above = t; if (out.map65_t_s === null && t - above >= 600) out.map65_t_s = Math.floor(above); } else above = null;
+        const block = Math.floor(t / 1800); if (block !== lastBlock) { lastBlock = block; out.lactate.push([Math.floor(t), lab]); }
+      }
+    }
+    for (const e of icu.events) {
+      if (e.kind === 'antibiotics' && out.abx_t_s === null) out.abx_t_s = e.t_s;
+      else if (e.kind === 'cds_decision') out.cds[e.decision === 'accept' ? 'accept' : 'reject']++;
+    }
+    return out;
+  }
+
+  // ---------- 提案の見本（規則ベース。cds/llm.py の mock と同じ規則。大規模言語モデルは呼ばない） ----------
+  function cdsRun(trigger) {
+    const snaps = icu.history.filter(h => !h.event), cur = snaps[snaps.length - 1], t = cur.t_s;
+    const recent = snaps.filter(s => s.t_s >= t - 120), clean = (s, k) => !(k === 'map' && s.artifact.startsWith('aline')) && !(k === 'spo2' && s.artifact === 'spo2_dropout');
+    const now = {}; for (const k of ['map', 'hr', 'spo2', 'cvp', 'sv', 'svv', 'uo_ml_h']) { const m = median(recent.filter(s => clean(s, k)).map(s => s[k])); now[k] = m === null ? cur[k] : m; }
+    const st = { map: now.map, spo2: now.spo2, svv: now.svv, lactate: cur.lactate, abx_given: cur.abx_t_s !== null, fluid_ml_kg: cur.fluid_in_ml / cur.weight_kg, ne_dose: cur.ne_dose };
+    const recs = [];
+    if (!st.abx_given) recs.push({ action: '広域抗菌薬を直ちに投与（投与前に血液培養）', category: 'antimicrobial', urgency: 'now', rationale: '敗血症性ショックで抗菌薬未投与。', sscg_ids: [16, 7] });
+    const responsive = st.svv >= 12, under = st.fluid_ml_kg < 30; let fp;
+    if (st.map < 65 && responsive && under && st.spo2 >= 92) {
+      fp = { action: 'bolus', volume_ml: 500, minutes: 15, reason: '低血圧かつ SVV 高値で輸液反応性あり' };
+      recs.push({ action: '晶質液 500 mL を15分で', category: 'fluid', urgency: 'now', rationale: '初期輸液量に未到達で、動的指標が反応性を示す。', sscg_ids: [10, 43, 49] });
+    } else fp = { action: 'no_bolus', volume_ml: 0, minutes: 0, reason: '反応性が乏しいか初期量に到達' };
+    if (st.map < 65 && (st.fluid_ml_kg >= 15 || st.ne_dose > 0)) recs.push({ action: 'ノルアドレナリンを開始／増量し MAP 65 を目標', category: 'vasopressor', urgency: 'now', rationale: '輸液後も低血圧。', sscg_ids: [11, 13, 53] });
+    if (st.lactate >= 2) recs.push({ action: '30分後に乳酸を再評価', category: 'monitoring', urgency: 'within_1h', rationale: '乳酸高値。', sscg_ids: [51] });
+    const result = { assessment: `MAP ${st.map.toFixed(0)}、乳酸 ${st.lactate}、累積輸液 ${st.fluid_ml_kg.toFixed(0)} mL/kg。`,
+      phase: st.map < 65 || st.lactate >= 4 ? 'resuscitation' : 'optimization', fluid_responsiveness: responsive ? 'likely' : 'unlikely', recommendations: recs,
+      fluid_proposal: fp, data_quality_flags: [], would_change_my_mind: [], confidence: 'low' };
+    const c = icu.cds; c.seq++;
+    const entry = { id: c.seq, trigger, requested_wall: new Date().toISOString().slice(0, 19), t_s: t, elapsed: hm(t), priority_ids: [], result, model: 'mock-rules', usage: null,
+      latency_s: 0, request_id: null, invalid_ids: [], id_topics: {}, t_s_done: Math.round(icu.p.t), wall_s: 0 };
+    c.results.push(entry); c.results = c.results.slice(-20);
+    icu.notes.push({ id: entry.id, t_s: t, trigger, model: entry.model, error: null, assessment: result.assessment,
+      recs: recs.map(r => ({ action: r.action, urgency: r.urgency, sscg_ids: r.sscg_ids })), fluid: fp });
+  }
+
+  // ---------- 画面との受け渡し（通信の代わり） ----------
+  const listeners = new Set();
+  function route(url, opts) {
+    const path = url.split('?')[0], post = opts && String(opts.method || 'GET').toUpperCase() === 'POST';
+    const body = post && opts.body ? JSON.parse(opts.body) : {};
+    if (!post) {
+      if (path === '/state') return icu.latest;
+      if (path === '/history') return icu.history.slice();
+      if (path === '/chart') return chart();
+      if (path === '/summary') return summary();
+      if (path === '/cds') return icu.cds ? { busy: false, seq: icu.cds.seq, config: { model: 'mock-rules', mock: true, interval_min: CDS_INTERVAL_S / 60 }, results: icu.cds.results.slice(-5), busy_for_s: 0 } : { busy: false, seq: 0, results: [] };
+      if (path === '/setup') return { presets: PRESETS, api_key: false, current: { preset: icu.preset || 'severe', speed: icu.speed, cds: icu.cdsChoice, seed: icu.caseSeed },
+        call_usd: 0, usd_jpy: 150, model: '', names: { ai: 'ソラ' }, speeds: [1, 10, 60, MAX_SPEED] };
+      throw new Error('not found');
+    }
+    if (path === '/order') return order(body);
+    if (path === '/new_case') return newCase(body);
+    if (path === '/start') { icu.waiting = false; icu.paused = false; const ev = order({ kind: 'case_start' }); publish(); return ev; }
+    if (path === '/cds') { if (!icu.cds) throw new Error('提案は「使わない」に設定されています'); if (icu.waiting) throw new Error('症例を開始してから使えます'); cdsRun('manual'); return { started: true }; }
+    if (path === '/shutdown') return { ok: true };
+    throw new Error('not found');
+  }
+  const reply = (obj, code) => ({ ok: code === 200, status: code, json: () => Promise.resolve(obj), text: () => Promise.resolve(JSON.stringify(obj)) });
+  window.fetch = (url, opts) => { try { return Promise.resolve(reply(copy(route(String(url), opts)), 200)); } catch (e) { return Promise.resolve(reply({ error: String(e && e.message || e) }, 400)); } };
+  window.EventSource = class {
+    constructor() { this.onmessage = null; this.onopen = null; this.onerror = null; listeners.add(this);
+      setTimeout(() => { if (this.onopen) this.onopen({}); if (listeners.has(this) && this.onmessage) this.onmessage({ data: JSON.stringify(icu.latest) }); }, 0); }
+    close() { listeners.delete(this); }
+  };
+  window.BroadcastChannel = undefined;      // 窓どうしの連絡は要らない（窓ごとに別の患者が動く）
+  window.__pilot = { icu, Patient, tick, route, faceOf };   // 確認用
+  startCase(null);
+  icu.latest.face = null;
+  setInterval(tick, 1000);
+})();
+</script>
+<script>
+const API = '', BED = null;
+let state = {}, cdsSeq = -1, cdsLatest = null, runId = null;
+// ---------- 通知・確認 ----------
+function toast(msg, kind = '', ms = 4500) {
+  const d = document.createElement('div'); d.className = 'toast ' + kind; d.textContent = msg;
+  $('toasts').appendChild(d); setTimeout(() => d.remove(), ms);
+  while ($('toasts').children.length > 5) $('toasts').firstChild.remove();
+}
+function confirmBox(text) {
+  return new Promise(res => {
+    $('confirm-text').textContent = text; const dlg = $('confirm'); dlg.showModal();
+    const done = v => { dlg.close(); $('confirm-ok').onclick = $('confirm-ng').onclick = null; res(v); };
+    $('confirm-ok').onclick = () => done(true); $('confirm-ng').onclick = () => done(false);
+  });
+}
+// ---------- 症例の設定 ----------
+let setup = null, sel = {};
+function radios(id, name, items, cur, onpick) {
+  $(id).innerHTML = items.map(it => `<label class="${it.v === cur ? 'sel' : ''} ${it.dis ? 'dis' : ''}">
+    <input type="radio" name="${name}" value="${it.v}" ${it.v === cur ? 'checked' : ''} ${it.dis ? 'disabled' : ''}>${it.t}${it.s ? `<small>${it.s}</small>` : ''}</label>`).join('');
+  $(id).querySelectorAll('input').forEach(i => i.onchange = () => {
+    $(id).querySelectorAll('label').forEach(l => l.classList.toggle('sel', l.querySelector('input').checked));
+    sel[name] = isNaN(+i.value) ? i.value : +i.value; });
+  sel[name] = cur;
+}
+async function openSetup() {
+  setup = await (await fetch('/setup')).json();
+  const c = setup.current;
+  radios('opt-preset', 'preset', Object.entries(setup.presets).map(([k, p]) => ({ v: k, t: p.label,
+    s: `重症度 ${p.severity}・血管内不足 ${p.intravascular_deficit_ml} mL・乳酸 ${p.lactate}` })), c.preset);
+  radios('opt-speed', 'speed', [{ v: 1, t: '1倍', s: '実時間' }, { v: 10, t: '10倍', s: '1秒で10秒' }, { v: 60, t: '60倍', s: '1秒で1分' }, { v: 300, t: '300倍', s: '1秒で5分' }], c.speed);
+  const cdsCur = c.cds === 'off' ? 'off' : 'mock';      // 開くたびに、規則ベースを選んだ状態にする（大規模言語モデルは、自分で選んだときだけ）
+  radios('opt-cds', 'cds', [
+    { v: 'mock', t: '見本', s: '規則ベース・即時' }, { v: 'off', t: '使わない', s: '' }], cdsCur);
+  $('i-seed').value = '';
+  $('setup').showModal();
+}
+async function startCase() {
+  const body = { ...sel, seed: $('i-seed').value, wait: false };
+  const r = await (await fetch('/new_case', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  if (r.error) { toast(r.error, 'err'); return; }
+  $('setup').close();
+  toast(`開始しました（${setup.presets[sel.preset].label}・${sel.speed}倍）`);
+}
+async function showSummary() {
+  $('summary').showModal(); $('sum-body').textContent = '読み込み中…';
+  const m = await (await fetch('/summary')).json();
+  if (m.error || !m.elapsed_s) { $('sum-body').innerHTML = '<p>まだ記録がありません（症例を開始すると記録されます）。</p>'; return; }
+  const lac = m.lactate.map(([t, v]) => `${v.toFixed(1)}（${hms(t).slice(0, 5)}）`).join(' → ');
+  const rows = [
+    ['経過時間（仮想）', hms(m.elapsed_s)],
+    ['MAP ≥ 65 が10分続いた時刻', m.map65_t_s === null ? '未到達' : hms(m.map65_t_s)],
+    ['現在の MAP', `${m.map_now} mmHg`],
+    ['抗菌薬', m.abx_t_s === null ? '未投与' : `${hms(m.abx_t_s)} に投与`],
+    ['総輸液量', `${m.fluid_ml} mL（${m.fluid_ml_kg} mL/kg）`],
+    ['ノルアドレナリン 最大', `${m.ne_max} μg/kg/min`],
+    ['乳酸の推移（mmol/L）', lac || '—'],
+    ['支援の提案', `${m.cds.n} 回（採用 ${m.cds.accept}・却下 ${m.cds.reject}）`],
+  ];
+  $('sum-body').innerHTML = `<table class="sum">${rows.map(([a, b]) => `<tr><td>${a}</td><td>${esc(b)}</td></tr>`).join('')}</table>
+    <p class="sub">値はモデルの真値（モニタのノイズを除く）。架空の患者で、臨床には使えません。</p>`;
+}
+// ---------- チャートの出来事の印 ----------
+const marks = new Map();   // key → {t, label, color}
+function addMark(key, t, label, color) { if (t !== undefined && t !== null && !marks.has(key)) marks.set(key, { t, label, color }); }
+let cdsReady = false, thinkStart = null;
+const URG = { now: '今すぐ', within_1h: '1時間以内', consider: '検討' };
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// ================= 会話欄（AIアシスタント） =================
+const bubbles = new Map();   // key → .bubble 要素
+const trackers = [];         // 「実行する」の後の経過を追う
+const EMPTY = '<div class="sub" id="chat-empty">症例を開始すると、AIアシスタントが状態を読んで提案します。</div>';
+// ---------- キャラクター（自作の SVG） ----------
+const NAMES = { ai: 'ソラ' };
+let avUid = 0;
+function avatarSVG(kind, mood = 'normal', full = false) {
+  // 真面目な医療スタッフの胸像。状態は表情ではなく、顔の周りの輪（ステータスリング）と小さな印で示す。
+  // full=true: 下に役割の札が付く（見出し・開始画面）。false: 丸い顔写真だけ（吹き出しの横）
+  const u = ++avUid, ai = kind === 'ai';
+  const skin = ai ? '#e2b48f' : '#ecc4a4', skinD = ai ? '#c79670' : '#d3a482', hair = ai ? '#262b33' : '#3b2f2b', ink = '#1c2026';
+  const ring = { thinking: '#38c8ff', happy: ai ? '#4a92f0' : '#3ddc84', sad: '#ffd23f', busy: '#4fd1e8', pending: '#ffd23f', alert: '#ff5a5a' }[mood] || '#2bb3a3';
+  const worried = mood === 'sad' || mood === 'alert';
+  const brows = worried ? 'M30 31.6q3.6-.6 7.2.9M50 31.6q-3.6-.6-7.2.9' : 'M30 31.4q3.6-1.5 7.2-.4M50 31.4q-3.6-1.5-7.2-.4';
+  const mouth = worried ? 'M36.4 46.9q3.6-1 7.2 0' : mood === 'happy' ? 'M36.3 45.9q3.7 1.7 7.4 0' : 'M36.6 46.2q3.4.8 6.8 0';
+  const ey = mood === 'thinking' ? 36 : 35.2;
+  const eyes = `<g class="eyes"><ellipse cx="33.8" cy="${ey}" rx="1.7" ry="1.8" fill="${ink}"/><ellipse cx="46.2" cy="${ey}" rx="1.7" ry="1.8" fill="${ink}"/>
+      <circle cx="34.4" cy="${ey - .6}" r=".5" fill="#fff"/><circle cx="46.8" cy="${ey - .6}" r=".5" fill="#fff"/></g>`;
+  const body = ai ? `
+      <path d="M6 86Q9 64 26 60L34 57h12l8 3Q71 64 74 86Z" fill="#24476e"/>
+      <path d="M34 57L40 67L46 57Z" fill="${skin}"/><path d="M33.2 57.4L40 68.5L46.8 57.4" fill="none" stroke="#1a3555" stroke-width="1.6"/>
+      <path d="M6 86Q9 64 26 60L33 57.6L37.5 74L32 86Z" fill="#edf1f5"/><path d="M74 86Q71 64 54 60L47 57.6L42.5 74L48 86Z" fill="#edf1f5"/>
+      <path d="M33 57.6L37.5 74L32 86M47 57.6L42.5 74L48 86" fill="none" stroke="#c2ccd6" stroke-width="1"/>
+      <path d="M30.5 59Q27 70 31.5 77M49.5 59Q53 69 49.5 74.5" fill="none" stroke="#2c3742" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="49.5" cy="76.6" r="2.8" fill="#aeb9c4" stroke="#2c3742"/>
+      <rect x="54.5" y="68" width="12" height="8.5" rx="1.5" fill="#fff"/><text x="60.5" y="74.6" text-anchor="middle" font-size="5.6" font-weight="700" fill="#2c6fd1" font-family="Arial">AI</text>`
+    : `
+      <path d="M6 86Q9 64 26 60L34 57h12l8 3Q71 64 74 86Z" fill="#1d7f86"/>
+      <path d="M34 57L40 67L46 57Z" fill="${skin}"/><path d="M33 57.2L40 68.6L47 57.2" fill="none" stroke="#135a60" stroke-width="2"/>
+      <path d="M22 66q-3 9-3 20M58 66q3 9 3 20" fill="none" stroke="#135a60" stroke-width="1" opacity=".7"/>
+      <rect x="52" y="69" width="12" height="9" rx="1.5" fill="#fff"/><path d="M58 70.6q-2.6 3.2-2.6 4.6a2.6 2.6 0 0 0 5.2 0q0-1.4-2.6-4.6z" fill="#23a3d4"/>
+      ${mood === 'busy' ? `<rect x="8" y="63" width="22" height="15" rx="2.5" fill="#0d1721" stroke="#4fd1e8" stroke-width="1.2"/><rect x="10.5" y="65.5" width="10.5" height="5.5" fill="#4fd1e8" opacity=".85"/>
+        <circle cx="25.5" cy="68" r="1.5" fill="#3ddc84"/><path d="M11 74.5h16" stroke="#5b6976" stroke-width="1.2"/>` : ''}`;
+  const top = ai ? `
+      <path d="M26.4 33.6Q24.4 15.4 40 14.4Q55.6 15.4 53.6 33.6Q52.4 26 47 23.4Q39 26.6 31.6 23Q27.8 26.4 26.4 33.6Z" fill="${hair}"/>
+      <path d="M31 21.5q8-4 17 0" fill="none" stroke="#fff" stroke-width="1" opacity=".14"/>`
+    : `
+      <path d="M27.4 37Q25.6 30 28 26L30 33ZM52.6 37Q54.4 30 52 26L50 33Z" fill="${hair}"/>
+      <path d="M26.2 30.5Q24.6 13.6 40 13Q55.4 13.6 53.8 30.5Q47.4 25.4 40 25.4Q32.6 25.4 26.2 30.5Z" fill="#2a9aa1"/>
+      <path d="M26.6 29.2Q33 24 40 24Q47 24 53.4 29.2" fill="none" stroke="#135a60" stroke-width="1.4"/>`;
+  const extra = !ai ? '' : `
+      <g fill="rgba(255,255,255,.07)" stroke="#1c2630" stroke-width="1.1"><rect x="29.2" y="32" width="9.2" height="6.4" rx="2"/><rect x="41.6" y="32" width="9.2" height="6.4" rx="2"/><path d="M38.4 34.6h3.2" fill="none"/></g>
+      <rect x="53" y="33.4" width="3.2" height="6.8" rx="1.6" fill="#16212c"/><circle cx="54.6" cy="35.4" r="1.2" fill="#38c8ff" class="${mood === 'thinking' ? 'blink' : ''}"/>`;
+  const badge = mood === 'happy' && ai ? ['#4a92f0', '<path d="M67 10.5v6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="67" cy="19.6" r="1.4" fill="#fff"/>']
+    : mood === 'happy' ? ['#3ddc84', '<path d="M63 15l3 3 5.4-6" fill="none" stroke="#06200f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>']
+    : mood === 'sad' ? ['#ffd23f', '<path d="M67 10.5v6" stroke="#13202e" stroke-width="2.4" stroke-linecap="round"/><circle cx="67" cy="19.6" r="1.4" fill="#13202e"/>']
+    : mood === 'pending' ? ['#ffd23f', '<path d="M64.4 12.6a2.8 2.8 0 1 1 3.9 2.6q-1.3.7-1.3 2" fill="none" stroke="#13202e" stroke-width="2" stroke-linecap="round"/><circle cx="67" cy="20" r="1.2" fill="#13202e"/>']
+    : mood === 'alert' ? ['#ff5a5a', '<rect x="63.4" y="11.4" width="7.2" height="7.2" rx="1" fill="#fff"/>'] : null;
+  const ringEl = mood === 'thinking' ? `<circle class="spin" cx="40" cy="42" r="36.5" fill="none" stroke="${ring}" stroke-width="3" stroke-dasharray="15 8.5" stroke-linecap="round"/>`
+    : mood === 'busy' ? `<circle class="ringp" cx="40" cy="42" r="36.5" fill="none" stroke="${ring}" stroke-width="3.4" pathLength="100" stroke-dasharray="4 100" stroke-linecap="round" transform="rotate(-90 40 42)"/>`
+    : `<circle cx="40" cy="42" r="36.5" fill="none" stroke="${ring}" stroke-width="3"/>`;
+  return `<svg viewBox="${full ? '0 2 80 98' : '1 3 78 78'}" class="av av-${mood}" aria-hidden="true">
+    <defs><clipPath id="cA${u}"><circle cx="40" cy="42" r="34.5"/></clipPath>
+      <linearGradient id="gA${u}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ai ? '#1d3550' : '#173a40'}"/><stop offset="1" stop-color="#0c1722"/></linearGradient></defs>
+    <circle cx="40" cy="42" r="34.5" fill="url(#gA${u})"/>
+    <g clip-path="url(#cA${u})">${body}
+      <rect x="35" y="45" width="10" height="13.5" fill="${skin}"/><path d="M35 53.4q5 3.6 10 0v5h-10z" fill="${skinD}" opacity=".55"/>
+      <ellipse cx="26.6" cy="36.6" rx="2.3" ry="4" fill="${skinD}"/><ellipse cx="53.4" cy="36.6" rx="2.3" ry="4" fill="${skinD}"/>
+      <path d="M27 34Q27 18 40 18Q53 18 53 34Q53 44 47.5 49Q43.5 52.6 40 52.6Q36.5 52.6 32.5 49Q27 44 27 34Z" fill="${skin}"/>
+      ${top}
+      <path d="${brows}" fill="none" stroke="${hair}" stroke-width="1.5" stroke-linecap="round"/>
+      ${eyes}
+      <path d="M40 37v5.4q0 1.5-1.9 1.5" fill="none" stroke="${skinD}" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="${mouth}" fill="none" stroke="#9c5a50" stroke-width="1.4" stroke-linecap="round"/>${extra}</g>
+    <circle cx="40" cy="42" r="36.5" fill="none" stroke="#22313f" stroke-width="3"/>${ringEl}
+    ${badge ? `<circle cx="67" cy="15" r="8.6" fill="${badge[0]}" stroke="#0d141c" stroke-width="1.6"/>${badge[1]}` : ''}
+    ${full ? `<rect x="22" y="85" width="36" height="13.5" rx="6.7" fill="#0d1721" stroke="${ring}" stroke-width="1.2"/><text x="40" y="94.8" text-anchor="middle" font-size="8" font-weight="700" fill="#e6f0fb" font-family="-apple-system,'Hiragino Sans',Arial,sans-serif">${ai ? 'AI' : '輸液'}</text>` : ''}</svg>`;
+}
+const avState = {};
+function setAv(id, kind, mood) { if (avState[id] !== mood) { avState[id] = mood; const e = $(id); if (e) e.innerHTML = avatarSVG(kind, mood, true); } }
+function setSay(id, text) { const e = $(id); if (e && e.textContent !== text) e.textContent = text; }
+function setMsgAv(key, kind, mood) { const b = bubbles.get(key); if (b) b.previousElementSibling.innerHTML = avatarSVG(kind, mood); }
+function applyNames() {
+  document.querySelectorAll('.nm-ai').forEach(e => e.textContent = NAMES.ai);
+}
+let aiHappyUntil = 0, aiSad = false;
+function chatScroll() { const c = $('chat'); c.scrollTop = c.scrollHeight; }
+const chatAtBottom = () => { const c = $('chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 24; };
+function chatShow(el, center) {   // 会話欄の中で el を見せる。新しい吹き出しは先頭から（長い提案でも、評価と最初の提案が見えるように）、ボタンは中央に
+  const c = $('chat'), dy = (el.getBoundingClientRect().top - c.getBoundingClientRect().top) / K;
+  c.scrollTop += center ? dy - c.clientHeight / 2 : dy - 4;
+}
+function addMsg(key, kind, who, sub, html) {
+  if (bubbles.has(key)) return bubbles.get(key);
+  const e = $('chat-empty'); if (e) e.remove();
+  const m = document.createElement('div'); m.className = 'msg ' + kind;
+  const av = avatarSVG('ai', kind === 'alert' ? 'sad' : 'happy');
+  m.innerHTML = `<div class="avatar">${av}</div>
+    <div class="bubble"><div class="who">${who}「${NAMES.ai}」<small>${sub}</small></div>${html}</div>`;
+  const th = $('thinking');
+  th ? $('chat').insertBefore(m, th) : $('chat').appendChild(m);
+  bubbles.set(key, m.querySelector('.bubble')); chatShow(m);
+  return bubbles.get(key);
+}
+function appendTo(key, html, cls = 'follow') {
+  const b = bubbles.get(key); if (!b) return null;
+  const d = document.createElement('div'); d.className = cls; d.innerHTML = html;
+  const stick = chatAtBottom(); b.appendChild(d); if (stick) chatScroll();   // 末尾を見ているときだけ追いかける（読んでいる場所を動かさない）
+  return d;
+}
+function clearChat() { $('chat').innerHTML = EMPTY; bubbles.clear(); trackers.length = 0; }
+function avg(k, win) {
+  const a = series[k], t1 = state.t_s; let sum = 0, n = 0;
+  for (let i = a.length - 1; i >= 0 && a[i][0] >= t1 - win; i--) { sum += a[i][1]; n++; }
+  return n ? sum / n : null;
+}
+function renderThinking(s) {
+  const el = $('thinking');
+  if (s.cds_busy) {
+    if (!el) {
+      thinkStart = Date.now();
+      const m = document.createElement('div'); m.className = 'msg ai thinking'; m.id = 'thinking';
+      m.innerHTML = `<div class="avatar">${avatarSVG('ai', 'thinking')}</div><div class="bubble"><div class="who">AIアシスタント「${NAMES.ai}」<small>${esc(modeName(s.cds_mode))}</small></div>
+        いまの状態を読んで、SSCG 2026 の推奨と照らし合わせています <span class="dots"><i></i><i></i><i></i></span> <span class="sub" id="think-s"></span></div>`;
+      const e = $('chat-empty'); if (e) e.remove();
+      $('chat').appendChild(m); chatScroll();
+    }
+    $('think-s').textContent = `${Math.round((Date.now() - thinkStart) / 1000)}秒`;
+  } else if (el) el.remove();
+}
+const modeName = m => !m ? '' : m === 'mock-rules' ? '見本（規則ベース）' : '大規模言語モデル';
+// ---- AIアシスタントの提案 ----
+function cdsBubble(r) {
+  const key = 'cds' + r.id;
+  if (bubbles.has(key)) return;
+  const sub = `${esc(modeName(r.model))}・入室後 ${r.elapsed || '-'} の状態・${r.latency_s ?? '-'}秒`;
+  if (r.error) { addMsg(key, 'alert', 'AIアシスタント', sub, `<div class="say">問い合わせに失敗しました：${esc(r.error)}</div>`); return; }
+  const x = r.result, topics = r.id_topics || {}, fp = x.fluid_proposal;
+  const ids = l => l.map(i => `<span class="sscg" title="SSCG 2026 #${i}：${esc(topics[i] || '')}">#${i}</span>`).join(' ');
+  let html = `<div class="say">${esc(x.assessment)}</div>`;
+  if (fp.action === 'bolus') html += `<div class="rec featured"><b>輸液の提案：晶質液 ${fp.volume_ml} mL を ${fp.minutes} 分で</b>
+      <span class="why">${esc(fp.reason)}</span><div class="act"><button class="go" data-do="fluid" data-ml="${fp.volume_ml}" data-min="${fp.minutes}">実行する</button><button data-do="skip">見送る</button></div></div>`;
+  x.recommendations.forEach(c => {
+    const kind = c.category === 'antimicrobial' ? 'abx' : c.category === 'vasopressor' ? 'ne' : 'ack';
+    const btn = kind === 'abx' ? (state.abx_t_s === null || state.abx_t_s === undefined ? '<button class="go" data-do="abx">実行する（抗菌薬）</button>' : '<span class="done">投与済み</span>')
+      : kind === 'ne' ? `<button class="go" data-do="ne">実行する（NAd ${state.ne_dose > 0 ? '+0.05' : '0.05 で開始'}）</button>`
+      : '<button data-do="ack">了解</button>';
+    html += `<div class="rec"><span class="badge u-${c.urgency}">${URG[c.urgency]}</span>${esc(c.action)} ${ids(c.sscg_ids)}
+      <span class="why">${esc(c.rationale)}</span><div class="act">${btn}</div></div>`;
+  });
+  if (r.invalid_ids && r.invalid_ids.length) html += `<div class="err">存在しない推奨番号: ${r.invalid_ids.join(', ')}</div>`;
+  if (x.data_quality_flags.length) html += `<div class="err">データの質: ${x.data_quality_flags.map(esc).join(' / ')}</div>`;
+  html += `<div class="fact"><span class="sub">確信度 ${esc(x.confidence)}・輸液反応性 ${esc(x.fluid_responsiveness)}</span>
+    <span style="flex:1"></span><button data-do="rejectall">すべて却下</button></div>`;
+  const b = addMsg(key, 'ai', 'AIアシスタント', sub, html);
+  b.querySelectorAll('button[data-do]').forEach(btn => btn.onclick = () => act(r, btn, key));
+  if (decided[r.id]) {   // 開き直した画面：すでに判断済みの提案はボタンを出さない
+    b.querySelectorAll('.act, .fact').forEach(x => x.remove());
+    appendTo(key, '記録済みの判断：<br>' + decided[r.id].map(esc).join('<br>'), 'follow neutral');
+  }
+}
+async function act(r, btn, key) {
+  const what = btn.dataset.do, fp = r.result.fluid_proposal;
+  const box = btn.closest('.act') || btn.closest('.fact');
+  if (state.waiting) { toast('まず症例を開始してください', 'warn'); return; }
+  if (what === 'rejectall') {
+    await order({ kind: 'cds_decision', cds_id: r.id, decision: 'reject', note: 'すべて却下' });
+    bubbles.get(key).querySelectorAll('.act button, .fact button').forEach(b => b.remove());
+    appendTo(key, '✗ この提案はすべて却下しました（記録済み）', 'follow neutral'); return;
+  }
+  const label = { fluid: `晶質液 ${fp.volume_ml} mL`, abx: '抗菌薬', ne: 'ノルアドレナリン' }[what];
+  const before = { map: avg('map', 120), hr: avg('hr', 120), lac0: state.lactate, t0: state.t_s };
+  if (what === 'fluid') await order({ kind: 'bolus', ml: fp.volume_ml, minutes: fp.minutes });
+  if (what === 'abx') await order({ kind: 'antibiotics' });
+  if (what === 'ne') await order({ kind: 'norepinephrine', dose: Math.min(1, Math.round(((state.ne_dose || 0) + 0.05) * 100) / 100) });
+  const card = btn.closest('.rec') || btn.closest('.fact');
+  const note = label ? `実行: ${label}` : what === 'skip' ? '見送り: 輸液' : `了解: ${card.textContent.trim().slice(0, 60)}`;
+  await order({ kind: 'cds_decision', cds_id: r.id, decision: what === 'skip' ? 'reject' : 'accept', note });
+  box.innerHTML = `<span class="${what === 'skip' ? 'ng' : 'done'}">${label ? '✓ 実行しました' : what === 'skip' ? '見送りました' : '✓ 了解'}（入室後 ${hms(state.t_s)}）</span>`;
+  if (label) {
+    trackers.push({ key, label, step: 0, ...before });
+    appendTo(key, `▶ ${label}を実行しました。10分後と30分後に、血圧と心拍の変化をここに書きます。` +
+      (what === 'abx' ? '<br><span class="sub">抗菌薬の効果は、このモデルでは約1時間後から現れます。</span>' : ''), 'follow neutral');
+  }
+}
+function renderTrackers() {
+  for (const tr of trackers) {
+    const mark = [600, 1800][tr.step];
+    if (mark === undefined || state.t_s - tr.t0 < mark) continue;
+    tr.step++;
+    const map = avg('map', 120), hr = avg('hr', 120);
+    if (map === null || tr.map === null) continue;
+    const dm = map - tr.map;
+    let txt = `${tr.label}から${mark / 60}分：MAP ${tr.map.toFixed(0)} → ${map.toFixed(0)}（${dm >= 0 ? '+' : ''}${dm.toFixed(0)}）、HR ${tr.hr.toFixed(0)} → ${hr.toFixed(0)}`;
+    if (mark === 1800) txt += state.lab_t_s > tr.t0 ? `、乳酸 ${tr.lac0.toFixed(1)} → ${state.lactate.toFixed(1)}` : '（乳酸はまだ再検前）';
+    appendTo(tr.key, esc(txt), 'follow ' + (dm >= 3 ? '' : dm <= -3 ? 'bad' : 'neutral'));
+    toast(txt, dm <= -3 ? 'warn' : '', 7000);
+  }
+}
+async function askCDS() {
+  const r = await (await fetch('/cds', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json();
+  if (r.error) toast(r.error, 'err'); else if (!r.started) toast('いま考えています。届くまでお待ちください', 'warn');
+}
+async function loadCDS() {
+  const d = await (await fetch('/cds')).json();
+  for (const r of d.results) {
+    if (bubbles.has('cds' + r.id)) continue;
+    cdsBubble(r);
+    if (!r.error) addMark('cds' + r.id, r.t_s, 'AI', '#38c8ff');
+    if (cdsReady) toast(r.error ? `${NAMES.ai}の問い合わせに失敗しました` : `${NAMES.ai}（AIアシスタント）から提案が届きました`, r.error ? 'err' : '');
+    aiSad = !!r.error; if (!r.error && cdsReady) aiHappyUntil = Date.now() + 6000;
+  }
+  cdsReady = true;
+}
+// ---------- ベッドサイドの絵 ----------
+const mix = (a, b, f) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * f)).join(',')})`;
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const bedDur = {};
+function setDur(id, sec) {   // 変化が小さいときはアニメーションを作り直さない
+  if (!bedDur[id] || Math.abs(bedDur[id] - sec) / bedDur[id] > 0.08) { bedDur[id] = sec; $(id).style.animationDuration = `${sec.toFixed(2)}s`; }
+}
+let tagSig = '';
+function renderBed(s) {
+  const map = avg('map', 120) ?? s.map, art = s.artifact || '';
+  const skin = mix([172, 170, 190], [232, 185, 152], clamp01((map - 45) / 25));
+  document.querySelectorAll('#bedsvg .skin').forEach(e => e.setAttribute('fill', skin));
+  document.querySelectorAll('#bedsvg .skin-s').forEach(e => e.setAttribute('stroke', skin));
+  document.querySelectorAll('#bedsvg .cheek').forEach(e => e.setAttribute('opacity', (0.5 * clamp01((s.temp - 37.5) / 1.5)).toFixed(2)));
+  $('bed-lips').setAttribute('fill', mix([111, 111, 181], [217, 119, 127], clamp01((s.spo2 - 85) / 9)));
+  const distress = map < 58;
+  $('face-distress').style.display = distress ? '' : 'none'; $('face-calm').style.display = distress ? 'none' : '';
+  $('bed-sweat').style.display = distress ? '' : 'none';
+  setDur('bed-chest', 60 / Math.max(6, s.rr)); setDur('bed-ecg', 60 / Math.max(30, s.hr)); setDur('bed-oxi', 60 / Math.max(30, s.hr));
+  $('bed-hr').textContent = `HR ${s.hr}`;
+  $('bed-map').textContent = `MAP ${art.startsWith('aline') ? '--' : s.map}`;
+  $('bed-map').setAttribute('fill', map < 65 ? '#ff5a5a' : '#3ddc84');
+  $('bed-spo2m').textContent = `SpO₂ ${art === 'spo2_dropout' ? '--' : s.spo2}%`;
+  const rate = s.infusion_ml_h, auto = false;
+  $('bed-drop').style.display = rate > 0 ? '' : 'none';
+  if (rate > 0) setDur('bed-drop', rate > 1000 ? 0.35 : rate > 300 ? 0.7 : 1.4);
+  $('bed-ivline').setAttribute('opacity', rate > 0 ? 0.95 : 0.3);
+  $('bed-inf').textContent = rate > 0 ? `${rate} mL/h` : '停止';
+  $('bed-auto').style.display = auto ? '' : 'none';
+  const lvl = 1 - (s.fluid_in_ml % 500) / 500;          // 500 mL のバッグが減っていき、空になると次のバッグ
+  $('bed-baglevel').setAttribute('y', 30 + (1 - lvl) * 46);
+  $('g-abx').setAttribute('opacity', s.abx_t_s === null ? 0 : 1);
+  const ne = s.ne_dose > 0;
+  $('bed-nelamp').setAttribute('fill', ne ? '#3ddc84' : '#55606b'); $('bed-nelamp').classList.toggle('on', ne);
+  $('bed-ne').textContent = ne ? `${s.ne_dose.toFixed(2)} γ` : 'OFF';
+  $('bed-neline').setAttribute('opacity', ne ? 0.95 : 0.15);
+  $('bed-fio2').textContent = `酸素 FiO₂ ${s.fio2}`;
+  $('bed-mask').style.display = s.fio2 > 0.4 ? '' : 'none';
+  $('bed-cannula').style.display = s.fio2 > 0.21 && s.fio2 <= 0.4 ? '' : 'none';
+  $('bed-o2tube').style.display = s.fio2 > 0.21 ? '' : 'none';
+  const h = 36 * clamp01(s.urine_ml / 1500);
+  $('bed-uolevel').setAttribute('y', 304 - h); $('bed-uolevel').setAttribute('height', h);
+  $('bed-uo').textContent = `尿 ${s.urine_ml} mL`;
+  // 言葉の札（色だけに頼らない）
+  const tags = [map < 65 ? ['bad', '血圧が低い'] : ['ok', '血圧は保たれている']];
+  if (s.hr > 110) tags.push(['warn', '脈が速い']);
+  if (s.temp >= 38) tags.push(['warn', `発熱 ${s.temp.toFixed(1)}℃`]);
+  if (s.spo2 < 92 && art !== 'spo2_dropout') tags.push(['bad', '酸素が低い']);
+  if (s.t_s > 3600 && s.uo_ml_h < 0.5 * s.weight_kg) tags.push(['warn', '尿が少ない']);
+  if (rate > 0) tags.push(['info', '輸液中']);
+  if (ne) tags.push(['info', '昇圧薬を使用中']);
+  tags.push(s.abx_t_s === null ? ['bad', '抗菌薬がまだ'] : ['ok', '抗菌薬 投与済み']);
+  const sig = JSON.stringify(tags);
+  if (sig !== tagSig) { tagSig = sig; $('bed-tags').innerHTML = tags.map(([k, t]) => `<span class="chip ${k}">${esc(t)}</span>`).join(''); }
+  document.body.classList.toggle('frozen', !!(s.paused || s.waiting));
+}
+// ---------- いまの状態の帯・治療の目標・タイルの言葉 ----------
+function avgAt(k, tEnd, win) {
+  const a = series[k]; let sum = 0, n = 0;
+  for (let i = a.length - 1; i >= 0 && a[i][0] >= tEnd - win; i--) if (a[i][0] <= tEnd) { sum += a[i][1]; n++; }
+  return n ? sum / n : null;
+}
+function trend(k, th) {   // 10分前と比べた向き
+  const now = avg(k, 120), past = avgAt(k, state.t_s - 600, 120);
+  if (now === null || past === null) return '';
+  return now - past > th ? ' ↑' : past - now > th ? ' ↓' : ' →';
+}
+// ---------- 総合スコアの顔（色＝いまの重症度、表情＝15分前と比べた向き。規則は face.py） ----------
+const FACE_FILL = { red: '#ff4b00', yellow: '#fff100', green: '#03af7a', none: '#5b6b79' }, FACE_INK = '#1a2129';
+const FACE_ARROW = { better: '↗', flat: '→', worse: '↘' };
+function faceSVG(f, size) {
+  const d = f ? f.dir : 'flat', small = size < 24, sw = small ? 3.6 : 2.6, r = small ? 2.9 : 2.3;
+  const mouth = d === 'better' ? 'M12 24q8 8 16 0' : d === 'worse' ? 'M12.5 29q7.5 -7 15 0' : 'M13 26.5h14';
+  const brow = d === 'worse' ? `<path d="M9 13.5l7 -3M31 13.5l-7 -3" fill="none" stroke="${FACE_INK}" stroke-width="${sw - 0.6}" stroke-linecap="round"/>` : '';
+  const label = f ? `総合スコア ${f.points}点、${f.dir_ja}` : '総合スコア（開始前）';
+  return `<svg viewBox="0 0 40 40" width="${size}" height="${size}" role="img" aria-label="${label}"><circle cx="20" cy="20" r="18" fill="${FACE_FILL[f ? f.level : 'none']}" stroke="${FACE_INK}" stroke-width="${small ? 2.2 : 1.4}"/>`
+    + `<circle cx="14" cy="17.5" r="${r}" fill="${FACE_INK}"/><circle cx="26" cy="17.5" r="${r}" fill="${FACE_INK}"/><path d="${mouth}" fill="none" stroke="${FACE_INK}" stroke-width="${sw}" stroke-linecap="round"/>${brow}</svg>`;
+}
+function faceTip(f) {   // マウスを置いたときの内訳
+  if (!f) return '総合スコア：症例を開始すると出ます。';
+  const lv = { red: '赤', yellow: '黄', green: '緑' }[f.level];
+  return `総合 ${f.points}点（最大 ${f.max}点）：${lv}・${f.dir_ja}\n`
+    + f.parts.map(p => `${p.label} ${p.value === null || p.value === undefined ? '—' : p.value} ${p.unit} → ${p.pts}点${p.note ? `（${p.note}）` : ''}`).join('\n')
+    + '\n色＝いまの重症度、表情＝15分前と比べた向き。\nこの仮想ICUの表示用の目安で、検証された臨床スコアではありません。';
+}
+const faceKey = () => $('help-faces').innerHTML = [['green', 'flat', '緑＝落ち着いている'], ['yellow', 'flat', '黄＝注意'], ['red', 'flat', '赤＝重い'],
+  ['yellow', 'better', '笑顔＝改善'], ['yellow', 'flat', '真顔＝横ばい'], ['yellow', 'worse', '困り顔＝悪化']]
+  .map(([level, dir, t]) => `<span>${faceSVG({ level, dir, points: 0, dir_ja: '' }, 22)}${t}</span>`).join('');
+let demo = null;   // デモ再生中の状態（下で定義）
+function renderStory(s) {
+  const fc = s.waiting ? null : s.face || null;   // 総合スコアの顔（サーバが決める。「ショック」の札と同じ平均血圧を使う）
+  const map = Math.round(fc?.map ?? avg('map', 120) ?? s.map), lac = s.lactate, ne = s.ne_dose > 0, w = s.weight_kg;
+  const uoLow = s.t_s > 3600 && s.uo_ml_h < 0.5 * w;
+  const ph = s.waiting ? ['wait', '開始前'] : map < 65 ? ['shock', 'ショック'] : (lac >= 2 || ne || uoLow) ? ['recover', '回復中'] : ['stable', '安定'];
+  const el = $('st-phase'); el.className = 'phase ' + ph[0]; el.textContent = ph[1];
+  setHTML('st-face', faceSVG(fc, 46)); $('st-face').title = faceTip(fc);
+  setSay('st-score', fc ? `総合 ${fc.points}点・${fc.dir_ja} ${FACE_ARROW[fc.dir]}` : '総合 —');
+  let text;
+  if (s.waiting) text = '症例はまだ始まっていません。';
+  else if (ph[0] === 'shock') text = `血圧が低く（平均 ${map} mmHg、目標は 65 以上）${lac >= 2 ? `、乳酸も高い（${lac.toFixed(1)}）` : ''}ショック状態です。全身に血液が十分に届いていません。`;
+  else if (ph[0] === 'recover') text = `血圧は保たれています（平均 ${map}）。${ne ? '昇圧薬で支えています。' : ''}${lac >= 2 ? `乳酸はまだ高め（${lac.toFixed(1)}、目標は 2 未満）です。` : ''}${uoLow ? '尿はまだ少なめです。' : ''}`;
+  else text = `血圧（平均 ${map}）も乳酸（${lac.toFixed(1)}）も落ち着いています。`;
+  if (!s.waiting && s.abx_t_s === null) text += ' 抗菌薬はまだ入っていません。';
+  setSay('st-text', text);
+  const now = [];
+  if (s.cds_busy) now.push(`${NAMES.ai}が状態を読んで考えています`);
+  if (s.infusion_ml_h > 0) now.push(`輸液を投与中（${s.infusion_ml_h} mL/時）`);
+  if (ne) now.push(`昇圧薬（ノルアドレナリン ${s.ne_dose.toFixed(2)}）を投与中`);
+  setSay('st-now', s.waiting ? '—' : (now.length ? now.join(' ／ ') : '経過を見ています') + '。');
+  const next = demo && !demo.rec ? 'デモ再生中です（自動で進みます）。'
+    : s.waiting ? '次にすること：「設定して開始」を押す' : s.paused ? '次にすること：「再開」を押す'
+    : s.abx_t_s === null ? `次にすること：抗菌薬を投与する（A キー、または${NAMES.ai}の提案の「実行する」）`
+    : openProposals() ? `次にすること：${NAMES.ai}の提案を確認して「実行する」`
+    : ph[0] === 'shock' && s.fluid_in_ml / w >= 20 && !ne ? '次にすること：輸液だけでは血圧が上がりません。昇圧薬（ノルアドレナリン）を検討'
+    : '次にすること：このまま経過を見る';
+  setSay('st-next', next.replace(/^次にすること：/, ''));
+  // 治療の目標
+  const goals = [];   // [状態, 見出し, いまの値, 進み具合 0–1, 説明]
+  if (s.abx_t_s !== null) goals.push([s.abx_t_s <= 3600 ? 'done' : 'bad', '抗菌薬 1時間以内', `${hms(s.abx_t_s).slice(0, 5)} に投与${s.abx_t_s <= 3600 ? '' : '（超過）'}`, 1, '抗菌薬を入室から1時間以内に投与する']);
+  else goals.push([s.t_s > 3600 ? 'bad' : 'todo', '抗菌薬 1時間以内', s.t_s > 3600 ? '1時間超過。すぐ投与' : `まだ（あと ${Math.ceil((3600 - s.t_s) / 60)} 分）`, s.t_s / 3600, '抗菌薬を入室から1時間以内に投与する']);
+  goals.push([map >= 65 ? 'done' : 'todo', '平均血圧 65 以上', `いま ${map} mmHg`, map / 65, '平均血圧（MAP）を 65 mmHg 以上に保つ']);
+  const l0 = s.lactate0 ?? lac, dl = l0 ? Math.round((lac - l0) / l0 * 100) : 0;
+  goals.push([lac < 2 || lac <= 0.9 * l0 ? 'done' : 'todo', '乳酸が下がる',
+    s.lab_t_s > 0 ? `${l0.toFixed(1)} → ${lac.toFixed(1)}（${dl > 0 ? '+' : ''}${dl}%）` : `入室時 ${l0.toFixed(1)}`,
+    lac < 2 ? 1 : l0 ? (l0 - lac) / l0 / 0.10 : 0, '乳酸が入室時から10%以上下がる、または 2 mmol/L 未満になる（30分ごとに採血）']);
+  const uoT = Math.round(0.5 * w);
+  goals.push([s.uo_ml_h >= uoT ? 'done' : 'todo', `尿量 ${uoT} 以上`, `いま ${s.uo_ml_h} mL/時`, s.uo_ml_h / uoT, '尿量を体重あたり 0.5 mL/時 以上にする']);
+  const nDone = goals.filter(g => g[0] === 'done').length;
+  const gh = goals.map(([k, t, v, f, tip]) => `<div class="goal ${k}" title="${esc(tip)}"><span class="ck">${k === 'done' ? '✓' : k === 'bad' ? '!' : ''}</span><div><b>${esc(t)}</b><small>${esc(v)}</small>
+    <i class="gp"><b style="width:${(100 * clamp01(f)).toFixed(0)}%"></b></i></div></div>`).join('');
+  if ($('goal-list').dataset.sig !== gh) { $('goal-list').dataset.sig = gh; $('goal-list').innerHTML = gh; }
+  setSay('goal-count', `${goals.length} つのうち ${nDone} つ達成`);
+  $('goal-bar').style.width = `${nDone / goals.length * 100}%`;
+  // タイルの言葉
+  const st = (id, cls, txt) => { const e = $(id); e.className = 'st ' + cls; if (e.textContent !== txt) e.textContent = txt; };
+  st('s-hr', s.hr > 130 ? 'bad' : s.hr > 100 ? 'warn' : 'ok', (s.hr > 130 ? 'とても速い' : s.hr > 100 ? '速い' : '正常') + trend('hr', 5));
+  st('s-abp', map < 65 ? 'bad' : 'ok', (map < 65 ? '低い（目標は 65 以上）' : '保たれている') + trend('map', 3));
+  st('s-spo2', s.spo2 < 90 ? 'bad' : s.spo2 < 92 ? 'warn' : 'ok', (s.spo2 < 90 ? '低い' : s.spo2 < 92 ? 'やや低い' : '正常') + trend('spo2', 2));
+  st('s-lac', lac >= 4 ? 'bad' : lac >= 2 ? 'warn' : 'ok', lac >= 4 ? 'とても高い（正常 2 未満）' : lac >= 2 ? '高い（正常 2 未満）' : '正常');
+  st('s-sv', s.svv >= 12 ? 'warn' : 'ok', `SVV ${s.svv}%：${s.svv >= 12 ? '輸液が効きやすい' : '輸液は効きにくい'}（CO ${s.co.toFixed(1)}）`);
+  st('s-uo', s.uo_ml_h >= uoT ? 'ok' : s.t_s > 3600 ? 'bad' : 'warn', s.uo_ml_h >= uoT ? '出ている' : `少ない（目標 ${uoT} 以上）`);
+  st('s-rr', s.rr > 22 || s.temp >= 38 ? 'warn' : 'ok', [s.rr > 22 ? '呼吸が速い' : '', s.temp >= 38 ? '発熱' : ''].filter(Boolean).join('・') || '正常');
+  st('s-cvp', 'ok', '参考値');
+  // 範囲バー：横棒の上の緑が目標の範囲、白い印が現在値（範囲の外なら赤）
+  const rb = (id, v, lo, hi, zlo, zhi) => {
+    const e = $(id), pc = x => 100 * clamp01((x - lo) / (hi - lo));
+    e.firstElementChild.style.left = pc(zlo) + '%'; e.firstElementChild.style.width = (pc(zhi) - pc(zlo)) + '%';
+    e.lastElementChild.style.left = pc(v) + '%'; e.classList.toggle('out', v < zlo || v > zhi);
+  };
+  rb('rb-map', map, 30, 110, 65, 110); rb('rb-lac', lac, 0, 8, 0, 2); rb('rb-hr', s.hr, 40, 160, 60, 100);
+  rb('rb-spo2', s.spo2, 80, 100, 92, 100); rb('rb-uo', s.uo_ml_h, 0, 150, uoT, 150); rb('rb-rr', s.rr, 5, 40, 12, 22); rb('rb-cvp', s.cvp, 0, 20, 2, 12);
+}
+// ---------- デモ再生（字幕つき・自動） ----------
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const postQuiet = body => fetch('/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+function caption(text) {   // 2行に収まらない長い字幕は、収まるまで文字を少し小さくする
+  if (window.promoLog) window.promoLog.push({ t: Math.round(performance.now()), t_s: state.t_s, text });
+  const e = $('cap-text'); e.textContent = text; e.style.fontSize = '';
+  for (const px of [17.5, 16, 14.5]) { if (e.scrollHeight <= e.clientHeight + 1) break; e.style.fontSize = px + 'px'; }
+  e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '';
+}
+async function pressButton(sel, id) {   // 押すボタンを光らせてから押す（何を押したか見えるように）
+  const btn = document.querySelector(sel); if (!btn) return false;
+  const chat = $('chat');
+  if (chat.contains(btn)) chatShow(btn, true);
+  if (demo && demo.rec) { await sleep(400); await recClick(btn, id || sel); return true; }
+  btn.classList.add('demo-press');
+  await sleep(1100); btn.classList.remove('demo-press'); btn.click(); await sleep(700); return true;
+}
+
+// ---------- オープニング（題名の画面とムービー。音は出さない） ----------
+// アプリの最初の画面を開いたときに、題名の画面を出す。「始める」でムービー（場面を順に出す）が流れ、終わると症例の設定の画面へ進む。
+const OP_PILOT = true;       // 体験版では true（tools/build_pilot.py が書き換える。内部向けの場面は、体験版から切り取られる）
+const OP_SCENES = [
+  { id: 'op-title', ms: 4500, cap: '仮想ICU パイロット版 — 敗血症性ショックの仮想患者と、診療ガイドラインにもとづく提案' },
+  { id: 'op-patient', ms: 5500, cap: '架空の敗血症性ショックの患者が、1秒ごとに変化します' },
+  { id: 'op-guide', ms: 6000, pilot: true, cap: '診療ガイドラインにもとづく提案の見本が、根拠の番号つきで出ます' },
+  { id: 'op-try', ms: 5500, pilot: true, cap: '輸液・昇圧薬・抗菌薬・酸素を、自分で試して、経過の変化を見られます' },
+  { id: 'op-end', ms: 4500, cap: '患者はすべて架空です。研究用の試作で、臨床の判断には使えません' },
+];
+const NO_OPENING = new URLSearchParams(location.search).get('opening') === '0';   // アドレスに ?opening=0 を付けると、題名の画面を出さない（確認用）
+const PROMO_KIND = new URLSearchParams(location.search).get('promo');     // 録画用の通し再生：1＝短い版（オープニング → デモの冒頭 → 終わりの札）、3＝3分版（デモを最後まで → まとめ → 自分で試せます → 終わりの札）
+const PROMO = PROMO_KIND === '1' || PROMO_KIND === '3';
+let opTimer = null, opRaf = null, opAfter = null;
+const opCalm = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+function opFit() { $('op-stage').style.setProperty('--ops', Math.min(innerWidth / 1280, innerHeight / 720)); }
+function opEcg() {      // 心電図の波（1拍 160 の幅を、横いっぱいに並べる）
+  let d = 'M0 120';
+  for (let x = 0; x < 1280; x += 160) d += ` L${x + 34} 120 Q${x + 44} 104 ${x + 54} 120 L${x + 66} 120 L${x + 72} 132 L${x + 82} 28 L${x + 92} 158 L${x + 99} 120 L${x + 112} 120 Q${x + 128} 92 ${x + 144} 120 L${x + 160} 120`;
+  $('op-ecg-path').setAttribute('d', d);
+}
+function opCount(id, from, to, ms, digits = 0, delay = 0) {     // 数字を、from から to へ動かす
+  const el = $(id); if (!el) return;
+  el.textContent = from.toFixed(digits);
+  if (opCalm()) { el.textContent = to.toFixed(digits); return; }
+  const t0 = performance.now() + delay;
+  const tick = now => { if ($('opening').hidden || !el.closest('.op-sc.on')) return;
+    const k = Math.max(0, Math.min(1, (now - t0) / ms)); el.textContent = (from + (to - from) * k).toFixed(digits);
+    if (k < 1) requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+const OP_ENTER = {       // 場面に入ったときの動き
+  'op-patient': () => { opCount('op-n-map', 78, 58, 3200, 0, 600); opCount('op-n-hr', 92, 118, 3200, 0, 600); opCount('op-n-lac', 1.8, 4.5, 3200, 1, 600);
+    $('op-t-map').classList.remove('bad'); $('op-t-lac').classList.remove('bad');
+    setTimeout(() => { $('op-t-map').classList.add('bad'); }, 2600); setTimeout(() => { $('op-t-lac').classList.add('bad'); }, 3300); },
+  'op-try': () => { const b = $('op-n-map2'); b.classList.remove('ok'); opCount('op-n-map2', 58, 72, 2200, 0, 2700); setTimeout(() => b.classList.add('ok'), 4700); },
+};
+function opScene(id) { document.querySelectorAll('#opening .op-sc').forEach(e => e.classList.toggle('on', e.id === id)); if (OP_ENTER[id]) OP_ENTER[id](); }
+function openingShow(after) {     // 題名の画面を出す（after：終わったあとにすること。既定は症例の設定の画面）
+  opAfter = after || null;
+  opEcg(); opFit(); addEventListener('resize', opFit);
+  const o = $('opening'); o.classList.remove('play'); o.hidden = false; opScene('op-title');
+  setTimeout(() => { if (!o.hidden) $('op-go').focus(); }, 300);
+}
+function openingPlay() {          // ムービーを流す
+  const list = OP_SCENES.filter(s => (OP_PILOT || !s.pilot) && $(s.id)), total = list.reduce((a, s) => a + s.ms, 0);
+  const o = $('opening'); o.classList.add('play'); clearTimeout(opTimer); cancelAnimationFrame(opRaf);
+  const t0 = performance.now();
+  const bar = () => { if (o.hidden) return; $('op-prog').style.width = Math.min(100, (performance.now() - t0) / total * 100) + '%'; opRaf = requestAnimationFrame(bar); };
+  bar();
+  let i = 0;
+  const next = () => { if (o.hidden) return; if (i >= list.length) { openingEnd(); return; }
+    const s = list[i++]; opScene(s.id); $('op-cap').textContent = s.cap; opTimer = setTimeout(next, s.ms); };
+  next();
+}
+function openingEnd() {           // 終わり（最後まで流れたとき・スキップしたとき）
+  clearTimeout(opTimer); cancelAnimationFrame(opRaf); removeEventListener('resize', opFit);
+  const o = $('opening'); if (o.hidden) return;
+  o.hidden = true; o.classList.remove('play');
+  const f = opAfter; opAfter = null;
+  if (f) f(); else openSetup();
+}
+function openingReplay() { if ($('setup').open) $('setup').close(); openingShow(); openingPlay(); }
+document.addEventListener('keydown', e => {      // 題名の画面とムービーの間は、ほかのキー操作を止める（Enter・Space＝始める、Esc＝スキップ）
+  if ($('opening').hidden) return;
+  e.stopPropagation();
+  if (e.key === 'Escape') { e.preventDefault(); openingEnd(); }
+  else if ((e.key === 'Enter' || e.key === ' ') && !$('opening').classList.contains('play')) { e.preventDefault(); openingPlay(); }
+}, true);
+async function promoRun() {       // 録画用：題名 → ムービー → デモ → 終わりの札。終わったら window.promoDone を立てる
+  window.promoDone = false; window.promoLog = []; document.body.classList.add('promo');
+  document.querySelector('#op-title .nt').textContent = '患者はすべて架空です。研究用の試作で、臨床の判断には使えません。';
+  const endCard = ms => { $('promo-end').hidden = false; window.promoLog.push({ t: Math.round(performance.now()), text: '（終わりの札）' }); setTimeout(() => { window.promoDone = true; }, ms); };
+  openingShow(async () => {
+    await startDemo();
+    if (PROMO_KIND === '3') promoLong(endCard); else setTimeout(() => endCard(6500), 52000);
+  });
+  setTimeout(openingPlay, 2500);
+}
+const PROMO_FF = { from_s: +(new URLSearchParams(location.search).get('ff_from') || 2700), speed: +(new URLSearchParams(location.search).get('ff') || 120) };   // 3分版：見せ場のあとは早送り
+async function promoLong(endCard) {     // 3分版：前置きの字幕 → デモを最後まで（後半は早送り）→ まとめ → 自分で試せます → 終わりの札
+  const mine = demo; if (!mine) return;
+  mine.promo = true; mine.hold = Date.now() + 1e9;        // 前置きの字幕の間は、デモの手順を進めない
+  await postQuiet({ kind: 'control', paused: true });
+  await sleep(3200);
+  caption('ここからは実際の画面です。提案は、決まった規則にもとづく見本です（この版は、大規模言語モデルを呼びません）。');
+  await sleep(6500);
+  await postQuiet({ kind: 'control', paused: false }); mine.hold = Date.now() + 300;
+  const marks = [      // 早送りの間の字幕（止めずに出す）
+    { at: PROMO_FF.from_s, ff: true, cap: () => `ここからは早送りです（${PROMO_FF.speed}倍）。アシスタントは15分ごとに状態を見直して、提案を更新します。` },
+    { at: 5400, cap: s => `入室から1時間半。平均血圧は ${mapNow(s)}、乳酸は ${s.lactate.toFixed(1)}。下の経過表に、時刻ごとの値と処置が並びます。` },
+  ];
+  const ff = setInterval(() => {
+    if (demo !== mine) { clearInterval(ff); return; }
+    const m = marks[0];
+    if (!m || mine.busy || Date.now() < mine.hold || state.t_s < m.at) return;
+    marks.shift(); caption(m.cap(state)); mine.hold = Math.max(mine.hold, Date.now() + 4500);      // 字幕を読む間は、次の手順の字幕で上書きしない
+    if (m.ff && PROMO_FF.speed > 60) { postQuiet({ kind: 'control', speed: PROMO_FF.speed }); $('cap-mode').innerHTML = `早送り中<br>（${PROMO_FF.speed}倍）`; }
+  }, 300);
+  mine.outro = async () => {
+    $('cap-mode').innerHTML = '入室から2時間';
+    await sleep(9500);
+    if ($('summary').open) $('summary').close();
+    document.body.classList.add('promo-try'); showOps('order'); $('ops').classList.add('demo-press');
+    document.querySelector('#caption .cap-head b').textContent = '体験版'; $('cap-mode').innerHTML = '自分で試せます';
+    caption('体験版では、輸液・昇圧薬・抗菌薬・酸素を、右の「指示（医師）」の欄から自分で指示して、経過の変化を確かめられます。');
+    await sleep(8500);
+    $('promo-more').hidden = false; $('promo-en').hidden = false; endCard(8500);
+  };
+}
+
+// ---------- 録画用の操作（アドレスに ?rec=1 を付けたときだけ。tools/video/record_app.py が使う） ----------
+// デモ再生と同じ手順を、字幕なし・一時停止なしで、画面の中の矢印でボタンを押しながら進める。押した時刻と場所を記録する。
+const REC = false;
+const recState = { marks: [], done: null };
+function recMark(id, el) {
+  if (!REC) return;
+  const rc = e => { if (!e) return null; const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(v => Math.round(v)); };
+  const rcAll = els => { const rs = els.map(e => e.getBoundingClientRect()); if (!rs.length) return null; const x0 = Math.min(...rs.map(r => r.left)), y0 = Math.min(...rs.map(r => r.top));
+    return [x0, y0, Math.max(...rs.map(r => r.right)) - x0, Math.max(...rs.map(r => r.bottom)) - y0].map(v => Math.round(v)); };
+  const regions = { mid: rc(document.querySelector('.mid')), header: rc(document.querySelector('header')) };
+  for (const k of ['story', 'st-face', 'bed', 'goals', 'karte', 'assist', 'chat', 'ops', 'speeds']) regions[k] = rc($(k));
+  const q = sel => document.querySelector(sel), abx = DEMO_ABX(), fl = DEMO_FLUID(), pend = null;
+  Object.assign(regions, { tiles: rc(q('.tiles')), mapTile: rc($('t-abp')),
+    abxBtn: rc(abx), abxRec: rc(abx && abx.closest('.rec')), ids: rcAll(abx && abx.closest('.rec') ? [...abx.closest('.rec').querySelectorAll('.sscg')] : []), fluidBtn: rc(fl), fluidBox: rc(fl && fl.closest('.act') && fl.closest('.act').parentElement),
+    aiMsg: rc([...document.querySelectorAll('#chat .msg.ai:not(.thinking)')].pop()), thinking: rc(q('#chat .msg.ai.thinking')), lastMsg: rc(q('#chat .msg:last-child')),
+    pend: rc(pend), pendMsg: rc(pend && pend.closest('.msg')), faceRow: rc(q('#k-flow td.fc') && q('#k-flow td.fc').parentElement) });
+  recState.marks.push({ id, wall: Date.now() / 1000, t_s: state.t_s, map: mapNow(state), lactate: state.lactate, face: state.face ? [state.face.points, state.face.level, state.face.dir] : null,
+    rect: rc(el), regions, vw: innerWidth, vh: innerHeight });
+}
+async function recClick(el, id) {   // 矢印を押す場所まで動かして、押す
+  const r = el.getBoundingClientRect(), p = $('rec-ptr');
+  p.style.transform = `translate(${Math.round(r.x + r.width * 0.62)}px, ${Math.round(r.y + r.height * 0.5)}px)`;
+  await sleep(1150); recMark(id + ':point', el);
+  p.classList.add('down'); await sleep(230);
+  el.click(); recMark(id, el);
+  await sleep(420); p.classList.remove('down'); await sleep(400);
+}
+window.recInfo = () => JSON.stringify(recState);
+async function startDemo(ask, real, rec) {   // この版は、規則ベースの見本だけ
+  if (ask && !state.waiting && !await confirmBox('デモ再生を始めます。いまの症例は終わり、新しい症例（重症・60倍・見本の支援）が自動で進みます。よろしいですか？')) return;
+  if ($('setup').open) $('setup').close();
+  const r = await (await fetch('/new_case', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preset: 'severe', speed: rec ? 10 : 60, cds: 'mock', seed: 1, wait: false }) })).json();
+  if (r.error) { toast(r.error, 'err'); return; }
+  demo = { done: new Set(), hold: Date.now() + 1500, busy: false, approved: new Set(), reported: new Set(), neT: -1e9, since65: null, nonresp: false, map0: null, firstPend: true, firstRes: true, real: !!real, bolus: null, rec: !!rec };
+  aiSad = false;
+  if (rec) { if (kTab !== 'flow') showTab('flow'); recMark('start'); return; }   // 録画用：字幕の段は出さない
+  document.body.classList.add('demo'); $('cap-stop').textContent = 'デモを止める';
+  $('cap-mode').innerHTML = real ? '提案は大規模言語モデルの<br>実呼び出しです' : '自動で進みます<br>（提案は見本）';
+  if (kTab !== 'flow') showTab('flow');
+  caption('デモを始めます。架空の敗血症性ショックの患者が、集中治療室に入室します。');
+}
+async function stopDemo(keepCaption) {
+  const was = demo; demo = null;
+  if (!keepCaption) document.body.classList.remove('demo');
+  if (was && state.paused && !keepCaption) await postQuiet({ kind: 'control', paused: false });
+  if (was && !keepCaption) toast('デモを止めました。ここからは手動で操作できます');
+}
+const mapNow = s => Math.round(avg('map', 120) ?? s.map);
+const DEMO_ABX = () => document.querySelector('#chat .msg.ai button[data-do="abx"]'), DEMO_FLUID = () => document.querySelector('#chat .msg.ai button[data-do="fluid"]');
+const DEMO_STEPS = [
+  { id: 'arrive', when: s => s.t_s >= 120, pause: 6000, recWait: 0,
+    cap: s => { demo.map0 = mapNow(s); return `血圧が低く（平均 ${demo.map0}、目標は 65 以上）、乳酸が高い（${s.lactate.toFixed(1)}、正常は 2 未満）。全身に血液が届かない「ショック」の状態です。熱もあります。`; } },
+  { id: 'ai', recWait: 5000, when: () => !!DEMO_ABX() || (demo.real && !!document.querySelector('#chat .msg.ai:not(.thinking) .rec')), pause: 6500,
+    cap: () => !DEMO_ABX() ? `${NAMES.ai}（大規模言語モデル）から提案が届きました。今回の提案には抗菌薬の項目がないので、医師の判断で抗菌薬を投与します。`
+      : demo.real ? `${NAMES.ai}（大規模言語モデル）から提案が届きました。#番号 は、根拠にした診療ガイドライン（SSCG 2026）の推奨です。まず「抗菌薬をすぐに」。医師が「実行する」を押します。`
+      : `AIアシスタントの${NAMES.ai}が、診療ガイドライン（SSCG 2026）をもとに提案しました。#番号 は根拠の推奨です。まず「抗菌薬をすぐに」。医師が「実行する」を押します。`,
+    run: async () => { if (!await pressButton('#chat .msg.ai button[data-do="abx"]', 'abx')) await order({ kind: 'antibiotics' }); } },
+  { id: 'fluid', when: s => s.abx_t_s !== null && !!DEMO_FLUID(), pause: 5500, focus: DEMO_FLUID,   // 量と時間は、提案に書かれた値を使う
+    cap: () => { const b = DEMO_FLUID(); demo.bolus = +b.dataset.ml || 500;
+      return `抗菌薬を投与しました。続いて${NAMES.ai}の提案どおり、輸液 ${demo.bolus} mL を${+b.dataset.min || 15}分で入れます。左の絵で点滴が落ち始めます。`; },
+    recWait: 2500,
+    run: async () => { await pressButton('#chat .msg.ai button[data-do="fluid"]', 'fluid');
+      if (demo && demo.rec) { await sleep(2500); await recClick(document.querySelector('#speeds [data-s="60"]'), 'speed60'); } } },   // 録画用：ここから60倍速
+  { id: 'fluid2', repeat: true, pause: 4500, focus: DEMO_FLUID,
+    when: s => demo.done.has('fluid') && s.abx_t_s !== null && s.infusion_ml_h === 0 && mapNow(s) < 65 && !!DEMO_FLUID(),
+    cap: () => { const b = DEMO_FLUID(); return `血圧がまだ低いので、${NAMES.ai}がもう一度、輸液 ${+b.dataset.ml || 500} mL を提案しました。実行するかどうかは医師が決めます。ここでは実行します。`; },
+    run: () => pressButton('#chat .msg.ai button[data-do="fluid"]', 'fluid') },
+  { id: 'ne', repeat: true,
+    when: s => mapNow(s) < 65 && s.ne_dose < 0.3 && s.fluid_in_ml / s.weight_kg >= 20 && s.t_s - demo.neT >= 600 && s.infusion_ml_h === 0,
+    cap: s => s.ne_dose > 0 ? `血圧がまだ低いので、昇圧薬を少し増やします（${(s.ne_dose + 0.05).toFixed(2)}）。`
+      : '輸液だけでは血圧が足りません。血管を締めて血圧を上げる薬（ノルアドレナリン）を始めます。',
+    get pause() { return 4500; }, recWait: 1200,
+    run: async s => { demo.neT = s.t_s; const dose = Math.round((s.ne_dose + 0.05) * 100) / 100;
+      if (!demo.rec) return order({ kind: 'norepinephrine', dose });
+      await recClick(document.querySelector('#otabs [data-o="order"]'), 'ne:tab');   // 録画用：「指示（医師）」の欄から入れる
+      $('i-ne').value = dose.toFixed(2); await sleep(500);
+      await recClick(document.querySelector('#o-order button[onclick*="+val(\'i-ne\')"]'), 'ne'); } },
+  { id: 'map65', when: s => { const ok = mapNow(s) >= 65; if (!ok) demo.since65 = null; else if (demo.since65 === null) demo.since65 = s.t_s; return ok && s.t_s - demo.since65 >= 600; }, pause: 5000, recWait: 0,
+    cap: s => `平均血圧が 65 を超えて10分以上保たれました（いま ${mapNow(s)}）。中央の「治療の目標」に印が付きます。` },
+  { id: 'lactate', when: s => s.lab_t_s >= 1800, pause: 5500, recWait: 0,
+    cap: s => { const l0 = s.lactate0, l = s.lactate; return `採血の結果：乳酸は ${l0.toFixed(1)} → ${l.toFixed(1)}。` + (l <= 0.9 * l0 ? '下がってきました。血のめぐりが良くなっています。' : 'まだ下がっていません。抗菌薬が効き始めるのは約1時間後で、乳酸は遅れて下がります。'); } },
+  { id: 'end', when: s => s.t_s >= 7200, pause: 0,
+    cap: () => demo.promo ? 'デモはここまでです（入室から2時間）。「症例のまとめ」で、経過をふり返ります。' : 'デモはここまでです（入室から2時間）。「症例のまとめ」を表示します。右の「閉じて手動で続ける」を押すと、続きを自分で操作できます。',
+    recWait: 1500,
+    run: async () => { if (demo.rec) { demo = null; await recClick(document.querySelector('header button[onclick="showSummary()"]'), 'summary'); await sleep(5000); recMark('end'); recState.done = 'end'; return; }
+      await postQuiet({ kind: 'control', paused: true }); $('cap-stop').textContent = '閉じて手動で続ける'; const d = demo; demo = null; if (d) showSummary(); if (d && d.outro) d.outro(); } },
+];
+async function demoTick(s) {
+  if (!demo || demo.busy || Date.now() < demo.hold || s.waiting) return;
+  for (const step of DEMO_STEPS) {
+    if (!step.repeat && demo.done.has(step.id)) continue;
+    let ok = false; try { ok = step.when(s); } catch (e) { ok = false; }
+    if (!ok) continue;
+    demo.busy = true; const mine = demo;
+    try {
+      demo.done.add(step.id);
+      const pause = step.pause, text = step.cap(s);
+      if (demo.rec) {   // 録画用：字幕も一時停止もなし。少し待ってから操作する
+        recMark(step.id, step.focus && step.focus());
+        if (step.focus && step.focus()) chatShow(step.focus(), true);
+        await sleep(step.recWait ?? Math.min(pause, 2500));
+        if (demo === mine && step.run) await step.run(s);
+        if (demo === mine) demo.hold = Date.now() + 600;
+        break;
+      }
+      caption(text);
+      if (step.focus && step.focus()) chatShow(step.focus(), true);   // 字幕を読む間、これから押すボタンを見せておく
+      if (pause) { await postQuiet({ kind: 'control', paused: true }); await sleep(pause); }
+      if (demo === mine && step.run) await step.run(s);
+      if (demo === mine && pause) await postQuiet({ kind: 'control', paused: false });
+      if (demo === mine) demo.hold = Date.now() + 1200;
+    } finally { mine.busy = false; }
+    break;
+  }
+}
+function openProposals() {   // まだ答えていない「実行する」ボタンが残っている提案の数
+  return [...document.querySelectorAll('#chat .msg.ai:not(.thinking)')].filter(m => m.querySelector('button.go')).length;
+}
+function renderSayings(s) {
+  // ソラ（AIアシスタント）
+  const open = openProposals();
+  const aiMood = !s.cds_mode ? 'normal' : s.cds_busy ? 'thinking' : aiSad ? 'sad' : (open || Date.now() < aiHappyUntil) ? 'happy' : 'normal';
+  setAv('av-ai', 'ai', aiMood);
+  setSay('say-ai', !s.cds_mode ? 'オフです（提案は行いません）' : s.waiting ? '症例の開始を待機しています'
+    : s.cds_busy ? `患者の状態を評価しています（${thinkStart ? Math.round((Date.now() - thinkStart) / 1000) : 0}秒）`
+    : aiSad ? '問い合わせに失敗しました。「今すぐ相談」で再試行できます'
+    : open ? `提案が${open}件あります。内容を確認してください` : '経過を監視しています（15分ごとに再評価します）');
+}
+// ================= カルテ欄（経過表・指示歴・検査・経過記録） =================
+let kTab = 'flow', chartData = null, chartAt = 0;
+function showTab(k) {
+  kTab = k;
+  document.querySelectorAll('#ktabs [data-k]').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  ['flow', 'trend', 'orders', 'labs', 'notes'].forEach(x => $('k-' + x).hidden = x !== k);
+  $('k-all').hidden = k !== 'flow';
+  if (k === 'trend') render(state); else renderKarte();
+}
+async function loadChart(force) {
+  if (!force && Date.now() - chartAt < 3000) return;
+  chartAt = Date.now();
+  try { chartData = await (await fetch('/chart')).json(); renderKarte(); } catch (e) { /* 次の周期でやり直す */ }
+}
+const bedClock = t => { const b = state.bed || { clock_start_s: 28800, warmup_s: 1800 }, c = Math.floor((b.clock_start_s - b.warmup_s + t) / 60); return `${String(Math.floor(c / 60) % 24).padStart(2, '0')}:${String(c % 60).padStart(2, '0')}`; };
+const hm = t => BED ? bedClock(t) : hms(t).slice(0, 5);    // 病床として開いたときは、時計の時刻（08:00 引き継ぎ）で出す
+const tstamp = t => BED ? bedClock(t) : hms(t);
+const med = xs => { const a = xs.filter(v => v !== null && v !== undefined).sort((p, q) => p - q); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
+const whoTag = by => by === 'system' ? '<span class="wtag sys">システム</span>' : '<span class="wtag dr">医師</span>';
+function setHTML(id, html) { const e = $(id); if (e.dataset.sig !== html) { e.dataset.sig = html; e.innerHTML = html; } }
+function renderKarte() {
+  const d = chartData; if (!d) return;
+  $('k-info').textContent = BED ? `自動で更新（${hm(d.t_s)} 時点）` : `自動で更新（入室から ${hm(d.t_s)} 時点）`;
+  if (kTab === 'flow') renderFlow(d); else if (kTab === 'orders') renderOrders(d); else if (kTab === 'labs') renderLabs(d); else if (kTab === 'notes') renderNotes(d);
+}
+let kAll = false;   // 経過表に、呼吸数・CVP・SV・水分バランスの行も出すか
+function toggleAll() {
+  kAll = !kAll; $('k-all').classList.toggle('on', kAll); $('k-all').textContent = kAll ? '主な項目だけ' : 'すべての項目'; renderKarte();
+}
+const graphY = (GH, v) => GH - 6 - (GH - 16) * (Math.max(40, Math.min(140, v)) - 40) / 100;   // グラフの縦軸（平均血圧・心拍数）：40〜140
+const EVC = { abx: '#1f8a4c', fl: '#1f7fa8', auto: '#b8860b', ne: '#c2571a' };
+function flowGraph(d, cols, step, GW, GH) {   // 経過表のグラフの行（熱型表の形）：表の列と同じ時間軸に、平均血圧・心拍数・乳酸・処置の時刻を描く
+  const n = cols.length, cw = GW / n, span = step * d.bin_s;
+  const x = t => Math.max(0, Math.min(GW, t / span * cw)), f1 = v => v.toFixed(1);
+  const y = v => graphY(GH, v);
+  const yl = v => GH - 6 - (GH - 16) * Math.max(0, Math.min(8, v)) / 8;                 // 乳酸：0〜8
+  const line = k => d.bins.filter(b => b[k] !== null && b[k] !== undefined).map(b => `${f1(x((b.t0 + b.t1) / 2))},${f1(y(b[k]))}`).join(' ');
+  const last = k => { const b = [...d.bins].reverse().find(q => q[k] !== null && q[k] !== undefined); return b ? [x((b.t0 + b.t1) / 2), y(b[k]), b[k]] : null; };
+  let g = `<rect x="${f1((n - 1) * cw)}" y="0" width="${f1(cw)}" height="${GH}" fill="#fff8dc"/>`;
+  g += `<rect x="0" y="${f1(y(65))}" width="${f1(GW)}" height="${f1(GH - y(65))}" fill="#d0342c" opacity=".07"/>`;
+  for (let j = 1; j < n; j++) g += `<line x1="${f1(j * cw)}" y1="0" x2="${f1(j * cw)}" y2="${GH}" stroke="#dde6ee"/>`;
+  for (const v of [100, 130]) g += `<line x1="0" y1="${f1(y(v))}" x2="${f1(GW)}" y2="${f1(y(v))}" stroke="#e6edf3"/>`;
+  g += `<line x1="0" y1="${f1(y(65))}" x2="${f1(GW)}" y2="${f1(y(65))}" stroke="#2f8f5c" stroke-dasharray="4 3"/>`;
+  for (const e of d.events) {   // 処置の時刻（上の「処置」の行の札と同じ色）
+    const c = e.kind === 'antibiotics' ? EVC.abx : e.kind === 'bolus' ? EVC.fl : e.kind === 'norepinephrine' ? EVC.ne : null;
+    if (!c) continue;
+    const xx = f1(Math.max(4, Math.min(GW - 4, x(e.t_s))));
+    g += `<line x1="${xx}" y1="0" x2="${xx}" y2="${GH}" stroke="${c}" stroke-width="1.2" stroke-dasharray="2 2" opacity=".75"/><path d="M${xx - 4} 0h8l-4 6z" fill="${c}"/>`;
+  }
+  g += `<polyline points="${line('hr')}" fill="none" stroke="#1f8a4c" stroke-width="1.6" stroke-linejoin="round"/>`;
+  g += `<polyline points="${line('map')}" fill="none" stroke="#d0342c" stroke-width="2.2" stroke-linejoin="round"/>`;
+  for (const [k, c] of [['hr', '#1f8a4c'], ['map', '#d0342c']]) { const p = last(k); if (p) g += `<circle cx="${f1(p[0])}" cy="${f1(p[1])}" r="3" fill="${c}"/>`; }
+  const labs = d.labs.map(([t, v]) => [Math.max(5, Math.min(GW - 5, x(t))), yl(v), v]);
+  if (labs.length > 1) g += `<polyline points="${labs.map(p => `${f1(p[0])},${f1(p[1])}`).join(' ')}" fill="none" stroke="#7b4bb3" stroke-width="1.2" stroke-dasharray="3 3" opacity=".7"/>`;
+  for (const [px, py, v] of labs) {
+    const right = px > GW - 30;
+    g += `<rect x="${f1(px - 3.5)}" y="${f1(py - 3.5)}" width="7" height="7" fill="#7b4bb3" transform="rotate(45 ${f1(px)} ${f1(py)})"/>`
+      + `<text x="${f1(px + (right ? -7 : 7))}" y="${f1(py + 3.5)}" font-size="10" font-weight="700" fill="#5a2f94" text-anchor="${right ? 'end' : 'start'}" stroke="#fff" stroke-width="2.5" paint-order="stroke">${v.toFixed(1)}</text>`;
+  }
+  return `<svg viewBox="0 0 ${f1(GW)} ${GH}" height="${GH}" preserveAspectRatio="none" role="img" aria-label="平均血圧・心拍数・乳酸の推移と処置の時刻">${g}</svg>`;
+}
+let flowFit = { key: '', gh: 0 };   // グラフの行の高さ（欄に収まるように決めた値を覚えておく）
+function renderFlow(d) {
+  const bins = d.bins, w = d.weight_kg, box = $('k-flow');
+  if (!bins.length) { setHTML('k-flow', '<div class="sub" style="color:#5b6b79">症例を開始すると、ここに経過表（時刻ごとの測定値と処置、上の行に平均血圧・心拍数・乳酸のグラフ）が出ます。</div>'); return; }
+  const step = [1, 3, 6, 12, 24, 48].find(k => Math.ceil(bins.length / k) <= 14) || 48;      // 列の幅：5・15・30・60・120・240分
+  const cols = [];
+  for (let i = 0; i < bins.length; i += step) {
+    const g = bins.slice(i, i + step), last = g[g.length - 1], prev = i ? bins[i - 1] : { fluid_in: 0, urine: 0 };
+    const t0 = g[0].t0, t1 = last.t1, c = { t0, t1, now: i + step >= bins.length };
+    for (const k of ['map', 'hr', 'spo2', 'cvp', 'sv', 'rr']) c[k] = med(g.map(b => b[k]));
+    Object.assign(c, { temp: last.temp, uo: last.uo, fluid: last.fluid_in - prev.fluid_in, fluidCum: last.fluid_in, urine: last.urine - prev.urine,
+      bal: last.balance, ne: Math.max(...g.map(b => b.ne_max || 0)) });
+    c.lab = d.labs.filter(([t]) => (t > t0 && t <= t1) || (t === 0 && t0 === 0)).pop();
+    c.ev = d.events.filter(e => e.t_s > t0 - (t0 === 0 ? 1 : 0) && e.t_s <= t1);
+    c.ai = d.cds.filter(n => !n.error && n.t_s > t0 - (t0 === 0 ? 1 : 0) && n.t_s <= t1).length;
+    c.face = c.now && state.face && !state.waiting && state.run_id === d.run_id ? state.face : last.face;   // 「現在」の列は帯の顔と同じもの
+    cols.push(c);
+  }
+  const chips = c => {
+    const out = [];
+    for (const e of c.ev) {
+      if (e.kind === 'antibiotics') out.push('<span class="evc abx" title="抗菌薬を投与">抗菌薬</span>');
+      if (e.kind === 'bolus') out.push(`<span class="evc fl" title="医師の指示による輸液">輸液 ${e.ml}</span>`);
+      if (e.kind === 'norepinephrine') out.push(`<span class="evc ne" title="ノルアドレナリンの開始・変更（γ＝μg/kg/分）">NAd ${e.dose}</span>`);
+    }
+    if (c.ai) out.push(`<span class="evc ai" title="${esc(NAMES.ai)}（AIアシスタント）の提案">AI${c.ai > 1 ? '×' + c.ai : ''}</span>`);
+    return out.join('');
+  };
+  const cell = (c, v, abn, txt) => `<td class="${abn ? 'abn' : 'ok'}${c.now ? ' now' : ''}">${v === null || v === undefined ? '—' : txt}</td>`;
+  const row = (name, unit, f, grp) => `<tr${grp ? ' class="grp"' : ''}><th class="rh">${name} <small>${unit}</small></th>${cols.map(f).join('')}</tr>`;
+  const uoT = 0.5 * w, GW = Math.max(300, box.clientWidth - 12 - 129);
+  // グラフの行の高さ：欄の残りの高さを使う（56〜150）。表が欄からはみ出したら、その分だけ低くして描き直す
+  const key = `${cols.length}/${kAll}/${box.clientHeight}/${GW}/${d.run_id}`;
+  if (flowFit.key !== key) flowFit = { key, gh: kAll ? 64 : Math.round(Math.max(56, Math.min(150, box.clientHeight - 62 - 9 * (box.clientHeight < 330 ? 17.5 : 21.5)))) };
+  const tight = box.clientHeight < 330;
+  const build = GH => `<table class="kt flow${tight ? ' tight' : ''}"><thead><tr><th class="rh">時刻 <small style="display:inline">（${step * 5}分ごと）</small></th>${cols.map(c => `<th class="${c.now ? 'now' : ''}">${c.now ? '<small>現在</small>' : ''}${hm(c.now ? d.t_s : c.t1)}</th>`).join('')}</tr></thead><tbody>
+    <tr><th class="rh" title="総合スコア。色＝いまの重症度、表情＝15分前と比べた向き、数字は点数（0〜12）。表示用の目安で、検証された臨床スコアではありません">総合 <small>顔と点数</small></th>${cols.map(c => `<td class="fc${c.now ? ' now' : ''}" title="${esc(faceTip(c.face))}">${c.face ? faceSVG(c.face, tight ? 14 : 17) + `<b>${c.face.points}</b>` : ''}</td>`).join('')}</tr>
+    <tr><th class="rh">処置 <small>投与・提案</small></th>${cols.map(c => `<td class="ev${c.now ? ' now' : ''}">${chips(c)}</td>`).join('')}</tr>
+    <tr><th class="rh gl"><span class="lg"><i style="background:#d0342c"></i>平均血圧</span><span class="lg"><i style="background:#1f8a4c"></i>心拍数</span><span class="lg"><i class="dm"></i>乳酸 <small>（0〜8）</small></span>${[130, 100].map(v => `<span class="ax" style="top:${(graphY(GH, v) - 5).toFixed(0)}px">${v}</span>`).join('')}<span class="ax t" style="top:${(graphY(GH, 65) - 5).toFixed(0)}px" title="平均血圧の目標（65 mmHg 以上）。赤い帯は 65 未満">目標 65</span></th>
+      <td class="gcell" colspan="${cols.length}">${flowGraph(d, cols, step, GW, GH)}</td></tr>
+    ${row('平均血圧', 'mmHg', c => cell(c, c.map, c.map < 65, `${c.map}${c.map < 65 ? ' ↓' : ''}`), true)}
+    ${row('心拍数', '/分', c => cell(c, c.hr, c.hr > 100, `${c.hr}${c.hr > 100 ? ' ↑' : ''}`))}
+    ${row('SpO₂', '%', c => cell(c, c.spo2, c.spo2 < 92, `${c.spo2}${c.spo2 < 92 ? ' ↓' : ''}`))}
+    ${row('体温', '℃', c => cell(c, c.temp, c.temp >= 38, `${c.temp.toFixed(1)}${c.temp >= 38 ? ' ↑' : ''}`))}
+    ${kAll ? row('呼吸数', '/分', c => cell(c, c.rr, c.rr > 22, `${c.rr}${c.rr > 22 ? ' ↑' : ''}`)) : ''}
+    ${kAll ? row('CVP', 'mmHg', c => cell(c, c.cvp, false, c.cvp)) : ''}
+    ${kAll ? row('一回拍出量 SV', 'mL', c => cell(c, c.sv, false, c.sv)) : ''}
+    ${row('乳酸', 'mmol/L', c => c.lab ? cell(c, c.lab[1], c.lab[1] >= 2, `${c.lab[1].toFixed(1)}${c.lab[1] >= 2 ? ' H' : ''}`) : `<td class="${c.now ? 'now' : ''}"></td>`, true)}
+    ${row('尿量', 'mL/時', c => cell(c, c.uo, c.t1 > 3600 && c.uo < uoT, `${c.uo}${c.t1 > 3600 && c.uo < uoT ? ' ↓' : ''}`))}
+    ${row('輸液', 'mL 区間・計', c => `<td class="ok${c.now ? ' now' : ''}" title="この区間 ${c.fluid} mL／累積 ${c.fluidCum} mL（${(c.fluidCum / w).toFixed(1)} mL/kg）">${c.fluid ? `<b>${c.fluid}</b>` : '0'} <small>計${c.fluidCum}</small></td>`, true)}
+    ${row('ノルアドレナリン', 'γ', c => cell(c, c.ne, false, c.ne > 0 ? c.ne.toFixed(2) : '—'))}
+    ${kAll ? row('水分バランス', 'mL', c => cell(c, c.bal, false, `${c.bal > 0 ? '+' : ''}${c.bal}`)) : ''}
+    </tbody></table>`;
+  setHTML('k-flow', build(flowFit.gh));
+  const over = box.scrollHeight - box.clientHeight;
+  if (!kAll && over > 0 && flowFit.gh > 56) { flowFit.gh = Math.max(56, flowFit.gh - over - 1); setHTML('k-flow', build(flowFit.gh)); }
+}
+const ORDER_KINDS = ['bolus', 'maintenance', 'norepinephrine', 'antibiotics', 'fio2', 'cancel_infusions'];
+function adopted(d, e) {   // 医師の指示のうち、ソラの提案の「実行する」から出たもの
+  const word = { bolus: '晶質液', antibiotics: '抗菌薬', norepinephrine: 'ノルアドレナリン' }[e.kind];
+  return !!word && e.by === 'physician' && d.events.some(x => x.kind === 'cds_decision' && String(x.note || '').startsWith('実行') && x.note.includes(word)
+    && Math.abs(new Date(x.wall) - new Date(e.wall)) <= 3000);
+}
+function renderOrders(d) {
+  const rows = d.events.filter(e => ORDER_KINDS.includes(e.kind)).reverse().map(e => {
+    const st = e.kind === 'cancel_infusions' ? '<b style="color:#b0261c">中止</b>'
+      : e.kind === 'bolus' && e.t_s + e.minutes * 60 > d.t_s ? '<b style="color:#1f7fa8">投与中</b>' : '実施';
+    const who = adopted(d, e) ? `<span class="wtag dr">医師</span> <span class="wtag ai">${esc(NAMES.ai)}の提案を採用</span>` : whoTag(e.by);
+    return `<tr><td>${hm(e.t_s)}</td><td class="l">${esc(describe(e))}</td><td class="l">${who}</td><td>${st}</td></tr>`;
+  }).join('');
+  setHTML('k-orders', `<table class="kt"><thead><tr><th style="width:70px">時刻</th><th>指示の内容</th><th>指示した人</th><th style="width:70px">状態</th></tr></thead><tbody>
+    ${rows || '<tr><td colspan="4" class="l">まだ指示はありません。</td></tr>'}</tbody></table>`);
+}
+function renderLabs(d) {
+  const l0 = d.labs.length ? d.labs[0][1] : null;
+  const rows = d.labs.map(([t, v], i) => {
+    const pv = i ? d.labs[i - 1][1] : null, dp = pv === null ? '—' : `${v - pv > 0 ? '+' : ''}${(v - pv).toFixed(1)}`;
+    const d0 = i && l0 ? `${Math.round((v - l0) / l0 * 100) > 0 ? '+' : ''}${Math.round((v - l0) / l0 * 100)}%` : '—';
+    return `<tr><td>${hm(t)}</td><td>動脈血ガス</td><td class="${v >= 2 ? 'abn' : 'ok'}"><b>${v.toFixed(1)}</b></td><td>${v >= 2 ? '<span class="hflag">H</span>' : ''}</td><td>${dp}</td><td>${d0}</td></tr>`;
+  }).reverse().join('');
+  setHTML('k-labs', `<table class="kt"><thead><tr><th style="width:70px">採血時刻</th><th>検体</th><th>乳酸 mmol/L<br><small>基準値 0.5〜2.0</small></th><th>判定</th><th>前回との差</th><th>入室時との比</th></tr></thead><tbody>
+    ${rows}</tbody></table><div class="sub" style="color:#5b6b79;margin-top:6px">乳酸は仮想時間30分ごとに測定します。H は基準値より高いことを示します。</div>`);
+}
+function renderNotes(d) {
+  const N = [];
+  const add = (t, cls, who, txt, pr = 0) => N.push({ t, cls, who, txt, pr });
+  for (const e of d.events) {
+    const k = e.kind;
+    if (k === 'case_start') add(e.t_s, 'sys', 'システム', '入室。症例を開始しました。');
+    else if (['bolus', 'maintenance', 'norepinephrine', 'antibiotics', 'fio2'].includes(k)) add(e.t_s, 'dr', '医師', `指示：${describe(e)}${adopted(d, e) ? `（${NAMES.ai}の提案を採用）` : ''}`);
+    else if (k === 'cds_decision' && !String(e.note || '').startsWith('実行')) add(e.t_s, 'dr', '医師', `${NAMES.ai}の提案 #${e.cds_id}：${e.note || (e.decision === 'accept' ? '採用' : '却下')}`);
+  }
+  for (const n of d.cds) {
+    if (n.error) { add(n.t_s, 'ai', NAMES.ai, `問い合わせに失敗：${n.error}`); continue; }
+    const recs = (n.recs || []).map((r, i) => `${i + 1}) ${r.action}（${r.sscg_ids.map(x => '#' + x).join(' ')}）`).join('　');
+    add(n.t_s, 'ai', NAMES.ai, `評価：${n.assessment || ''}${recs ? `\n提案：${recs}` : ''}`, 1);
+  }
+  d.labs.forEach(([t, v]) => add(t, 'lab', '検査', `乳酸 ${v.toFixed(1)} mmol/L${v >= 2 ? '（H）' : ''}`, -1));
+  N.sort((a, b) => b.t - a.t || b.pr - a.pr);
+  setHTML('k-notes', `<table class="kt"><thead><tr><th style="width:70px">時刻</th><th style="width:110px">記録者</th><th>記録（新しい順・自動で作成）</th></tr></thead><tbody>
+    ${N.map(n => `<tr><td>${hm(n.t)}</td><td><span class="wtag ${n.cls}">${esc(n.who)}</span></td><td class="l">${esc(n.txt).replace(/\n/g, '<br>')}</td></tr>`).join('') || '<tr><td colspan="3" class="l">まだ記録はありません。</td></tr>'}
+    </tbody></table>`);
+}
+function togglePresent() {   // 発表モード＝全画面（盤面は窓に合わせて自動で拡大する）
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => toast('全画面にできませんでした。ブラウザの「表示」メニューから全画面にしてください', 'warn'));
+}
+document.addEventListener('fullscreenchange', () => {
+  const on = !!document.fullscreenElement; $('b-present').classList.toggle('on', on); $('b-present').textContent = on ? '全画面を終了' : '全画面';
+});
+function showOps(k) {   // 右下の操作欄：時間／指示／水分・薬剤／記録 のうち1つだけ表示
+  document.querySelectorAll('#otabs [data-o]').forEach(b => b.classList.toggle('on', b.dataset.o === k));
+  ['time', 'order', 'io', 'log'].forEach(x => $('o-' + x).hidden = x !== k);
+}
+let K = 1;   // 盤面の縮尺
+function fit() {   // 基準 1440×860 の盤面を、窓いっぱいに拡大・縮小する（縦横の余りは盤面を広げて使う）
+  const W = innerWidth, H = innerHeight; K = Math.min(W / 1440, H / 860);
+  const st = $('stage'), h = H / K;
+  st.style.width = `${W / K}px`; st.style.height = `${h}px`; st.style.transform = `scale(${K})`;
+  st.style.setProperty('--upper', `${Math.round(Math.max(300, Math.min(350, (h - 144) * 0.44)))}px`);
+  st.style.setProperty('--upper-demo', `${Math.round(Math.max(300, Math.min(350, (h - 200) * 0.44)))}px`);
+  document.documentElement.style.setProperty('--dz', Math.max(1, K).toFixed(3));
+  if (chartData) renderKarte();
+}
+const series = { map: [], hr: [], spo2: [] };   // [t_s, value]
+const WINDOW_S = { 1: 900, 10: 3 * 3600, 60: 12 * 3600, 300: 24 * 3600 };
+let lastMsg = Date.now(), quitting = false;
+const $ = id => document.getElementById(id);
+faceKey();   // 「使い方」の顔の見本
+const val = id => $(id).value;
+const hms = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return [h, m, x].map(v => String(v).padStart(2, '0')).join(':'); };
+
+async function order(body) {
+  if (state.waiting && body.kind !== 'control') { toast('まず症例を開始してください（上の「設定して開始」）', 'warn'); return; }
+  const r = await fetch('/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const ev = await r.json();
+  if (ev.error) { toast(ev.error, 'err'); return; }
+  addLog(ev);
+  if (ev.kind !== 'cds_decision') toast(describe(ev));
+}
+function describe(ev) {
+  return { bolus: `晶質液 ${ev.ml}mL/${ev.minutes}分`, maintenance: `維持輸液 ${ev.ml_h}mL/h`,
+              norepinephrine: `NAd ${ev.dose}μg/kg/min`, antibiotics: '抗菌薬 投与', fio2: `FiO₂ ${ev.fio2}`,
+              control: `速度 ${ev.speed}倍${ev.paused ? '（一時停止）' : ''}`,
+              cds_decision: `支援 #${ev.cds_id} を${ev.decision === 'accept' ? '採用' : '却下'}`,
+              case_start: '症例を開始', auto_pause: `自動で一時停止（${ev.reason || ''}）` }[ev.kind] || ev.kind;
+}
+let autoPaused = false;
+const decided = {};   // 支援の提案ごとの採否（画面を開き直しても表示するため、記録から復元）
+function addLog(ev) {
+  const li = document.createElement('li');
+  li.textContent = `${tstamp(ev.t_s)}  ${describe(ev)}`;
+  $('log').prepend(li);
+  if (ev.kind === 'bolus') addMark(`man-${ev.t_s}`, ev.t_s, `輸${ev.ml}`, '#ffd23f');
+  if (ev.kind === 'antibiotics') addMark('abx', ev.t_s, '抗菌薬', '#3ddc84');
+  if (ev.kind === 'norepinephrine') addMark(`ne-${ev.t_s}`, ev.t_s, `NAd${ev.dose}`, '#ff8a5a');
+  if (ev.kind === 'auto_pause') autoPaused = true;
+  if (ev.kind === 'cds_decision') (decided[ev.cds_id] = decided[ev.cds_id] || []).push(`${hms(ev.t_s)} ${ev.note || (ev.decision === 'accept' ? '採用' : '却下')}`);
+  if (ev.kind === 'control' && !ev.paused) autoPaused = false;
+}
+function push(k, t, v) {
+  const a = series[k]; if (a.length && t <= a[a.length - 1][0]) return;
+  a.push([t, v]); if (a.length > 20000) a.splice(0, a.length - 20000);
+}
+const CH = { map: ['平均血圧 MAP（mmHg）', [65, 130], '目標 65 以上'], hr: ['心拍数 HR（/分）', null, ''], spo2: ['酸素飽和度 SpO₂（%）', [92, 100], '目標 92 以上'] };
+function draw(id, key, color, lo, hi, ref) {
+  const c = $(id), r = (window.devicePixelRatio || 1) * Math.max(1, K), W = c.clientWidth, H = c.clientHeight;
+  if (!W) return;   // 別のタブを開いていて、グラフが隠れている
+  c.width = W * r; c.height = H * r; const g = c.getContext('2d'); g.scale(r, r);
+  const t1 = state.t_s || 0, span = Math.max(900, Math.min(WINDOW_S[state.speed] || 3600, Math.ceil(t1 * 1.08 / 300) * 300)), t0 = t1 - span;
+  const x = t => 40 + (W - 84) * (t - t0) / span, y = v => H - 12 - (H - 38) * (v - lo) / (hi - lo);
+  const [title, band, bandLabel] = CH[key];
+  if (band) { g.fillStyle = 'rgba(61,220,132,.07)'; g.fillRect(40, y(band[1]), W - 84, y(band[0]) - y(band[1])); }
+  g.fillStyle = '#b9c7d4'; g.font = '12px -apple-system, "Hiragino Sans", Arial';
+  g.fillText(`${title}　過去 ${span >= 7200 ? `${+(span / 3600).toFixed(1)} 時間` : `${Math.round(span / 60)} 分`}`, 40, 14);
+  g.fillStyle = '#7f93a6'; g.font = '11px Arial';
+  [lo, (lo + hi) / 2, hi].forEach(v => g.fillText(String(Math.round(v)), 6, y(v) + 4));
+  if (ref !== undefined) { g.strokeStyle = '#3f8f63'; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(40, y(ref)); g.lineTo(W - 44, y(ref)); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#5fbf8a'; g.font = '10px -apple-system, "Hiragino Sans", Arial'; g.fillText(bandLabel, 44, y(ref) - 3); }
+  g.strokeStyle = color; g.lineWidth = 1.8; g.beginPath(); let first = true, last = null;
+  for (const [t, v] of series[key]) { if (t < t0) continue; const vv = Math.max(lo, Math.min(hi, v));
+    first ? g.moveTo(x(t), y(vv)) : g.lineTo(x(t), y(vv)); first = false; last = [t, vv, v]; }
+  g.stroke();
+  if (last) { g.fillStyle = color; g.beginPath(); g.arc(x(last[0]), y(last[1]), 3, 0, 7); g.fill();
+    g.font = 'bold 14px Arial'; g.fillText(String(Math.round(last[2])), x(last[0]) + 7, y(last[1]) + 5); }
+  if (key === 'map') {           // 出来事の印（縦線＋短いラベル）
+    g.font = '10px -apple-system, "Hiragino Sans", Arial'; let lastX = -99, row = 0;
+    for (const m of [...marks.values()].sort((a, b) => a.t - b.t)) {
+      if (m.t < t0 || m.t > t1) continue;
+      const xx = x(m.t);
+      row = xx - lastX < 34 ? (row + 1) % 3 : 0; lastX = xx;
+      g.strokeStyle = m.color; g.globalAlpha = 0.55; g.setLineDash([2, 3]);
+      g.beginPath(); g.moveTo(xx, 20); g.lineTo(xx, H - 10); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+      g.fillStyle = m.color; g.fillText(m.label, xx + 2, 30 + row * 11);
+    }
+  }
+}
+function render(s) {
+  if (runId !== null && s.run_id !== runId) {   // 新しい症例：表示を初期化
+    for (const k in series) series[k].length = 0;
+    marks.clear(); autoPaused = false; chartData = null; chartAt = 0;
+    $('log').innerHTML = ''; clearChat(); cdsSeq = -1; for (const k in decided) delete decided[k];
+  }
+  runId = s.run_id;
+  $('sub').textContent = s.label || '架空の敗血症性ショック患者';
+  $('cds-mode').textContent = s.cds_mode ? `支援: ${modeName(s.cds_mode)}` : '支援: なし';
+  const c = s.cds_cost;
+  $('cost').textContent = '';
+  const bn = $('banner'), bt = $('banner-text'), bb = $('banner-btn');
+  if (s.waiting) {
+    bn.style.display = 'flex'; bt.textContent = '症例はまだ始まっていません。重症度・速さ・支援を選んで開始してください。';
+    bb.textContent = '設定して開始'; bb.onclick = openSetup;
+  } else if (s.paused && demo) {
+    bn.style.display = 'none';     // デモが字幕を読ませるために止めている間は、帯を出さない
+  } else if (s.paused) {
+    bn.style.display = 'flex';
+    bt.textContent = autoPaused ? '画面を開いている人がいなかったため、自動で一時停止しました。' : '一時停止中です。';
+    bb.textContent = '再開'; bb.onclick = () => order({ kind: 'control', paused: false });
+  } else bn.style.display = 'none';
+  $('st-next').hidden = $('st-next-l').hidden = bn.style.display !== 'none';
+  state = s;
+  $('clock').textContent = hms(s.t_s);
+  setSay('pt-age', `60歳代・${s.weight_kg} kg`);
+  setSay('pt-sev', { moderate: '中等症', severe: '重症', critical: '最重症' }[s.preset] || '重症');
+  loadChart(false);
+  $('v-hr').textContent = s.hr;
+  $('v-abp').innerHTML = `${s.map} <small>${s.sbp}/${s.dbp}</small>`;
+  $('v-spo2').innerHTML = `${s.spo2}<small>%</small>`;
+  $('v-cvp').textContent = s.cvp;
+  $('v-rr').innerHTML = `${s.rr}<small> / ${s.temp.toFixed(1)}℃</small>`;
+  $('v-sv').innerHTML = `${s.sv}<small> mL</small>`;
+  $('v-lac').textContent = s.lactate.toFixed(1);
+  $('lab-t').textContent = `採血 ${tstamp(s.lab_t_s)}`;
+  $('v-uo').textContent = s.uo_ml_h;
+  $('a-abp').textContent = s.artifact.startsWith('aline') ? 'ノイズ?' : '';
+  $('a-spo2').textContent = s.artifact === 'spo2_dropout' ? '信号不良?' : '';
+  $('t-abp').classList.toggle('alarm', s.map < 65 && !s.artifact);
+  $('t-spo2').classList.toggle('alarm', s.spo2 < 90 && !s.artifact);
+  $('t-hr').classList.toggle('alarm', s.hr > 130);
+  $('t-lac').classList.toggle('alarm', s.lactate >= 4);
+  $('t-uo').classList.toggle('alarm', s.t_s > 3600 && s.uo_ml_h < 0.5 * s.weight_kg);
+  $('d-inf').textContent = `${s.infusion_ml_h} mL/h`;
+  $('d-in').textContent = `${s.fluid_in_ml} mL`;
+  $('d-out').textContent = `${s.urine_ml} mL`;
+  $('d-bal').textContent = `${s.balance_ml > 0 ? '+' : ''}${s.balance_ml} mL`;
+  $('d-inkg').textContent = (s.fluid_in_ml / s.weight_kg).toFixed(1);
+  $('d-ne').textContent = `${s.ne_dose} μg/kg/min`;
+  $('d-fio2').textContent = s.fio2;
+  $('d-abx').textContent = s.abx_t_s === null ? '未投与' : s.abx_t_s < 0 ? '投与済み（引き継ぎ前）' : `${tstamp(s.abx_t_s)} 投与`;
+  $('b-abx').disabled = s.abx_t_s !== null;
+  $('b-pause').textContent = s.paused ? '再開' : '一時停止';
+  renderThinking(s);
+  $('assist-mode').textContent = s.cds_mode ? modeName(s.cds_mode) : 'オフ';
+  $('b-cds').disabled = s.cds_busy || s.waiting || !s.cds_mode;
+  if (s.cds_seq !== cdsSeq) { cdsSeq = s.cds_seq; loadCDS(); }
+  renderTrackers();
+  document.querySelectorAll('#speeds [data-s]').forEach(b => b.classList.toggle('on', +b.dataset.s === s.speed));
+  const trail = s.trail && s.trail.length ? s.trail : [[s.t_s, s.map, s.hr, s.spo2, s.artifact]];
+  for (const [t, m, h, o, art] of trail) {   // 高速のときは、1秒の間の10秒刻みの値がまとめて届く
+    if (!art.startsWith('aline')) push('map', t, m);
+    push('hr', t, h);
+    if (art !== 'spo2_dropout') push('spo2', t, o);
+  }
+  renderBed(s);
+  $('slow').textContent = s.slow_reason ? `${s.speed}倍 → いま${s.eff_speed}倍（${s.slow_reason}）` : '';
+  renderSayings(s);
+  renderStory(s);
+  demoTick(s);
+  lastMsg = Date.now(); $('offline').style.display = 'none';
+  draw('c-map', 'map', getComputedStyle(document.body).getPropertyValue('--abp'), 30, 130, 65);
+  draw('c-hr', 'hr', getComputedStyle(document.body).getPropertyValue('--hr'), 40, 180);
+  draw('c-spo2', 'spo2', getComputedStyle(document.body).getPropertyValue('--spo2'), 70, 100, 92);
+}
+(async () => {
+  const hist = await (await fetch('/history')).json();
+  for (const h of hist) { if (h.event) { addLog(h.event); continue; }
+    if (!h.artifact.startsWith('aline')) push('map', h.t_s, h.map);
+    push('hr', h.t_s, h.hr);
+    if (h.artifact !== 'spo2_dropout') push('spo2', h.t_s, h.spo2); }
+  try { localStorage.removeItem('vicu-present'); } catch (e) { /* なくても動く */ }
+  try { const su = await (await fetch('/setup')).json(); Object.assign(NAMES, su.names || {}); if (su.model && $('help-model')) $('help-model').textContent = su.model; } catch (e) { /* 既定の名前で続ける */ }
+  applyNames();
+  setAv('av-ai', 'ai', 'normal'); setAv('hero-ai', 'ai', 'wave');
+  const st = await (await fetch('/state')).json();
+  if (PROMO) promoRun();
+  else if (st.waiting && !REC) { if (BED || NO_OPENING) openSetup(); else openingShow(); }     // 最初は、題名の画面（オープニング）から
+  takeWindow();
+})();
+// ---------- 使う窓は1つだけ（新しく開いた窓が優先） ----------
+// どの窓も、毎秒の更新を受け取る接続を1本ずっと開く。窓が開いたまま増えると、ブラウザの同時接続の上限（Chrome は
+// 同じ宛先に6本）を使い切り、操作の通信が待たされて画面が固まる。そのため、新しい窓が開いたら古い窓は接続を手放す。
+const PAGE_ID = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);   // 窓ごとの番号（サーバは番号つきの接続だけ受け付ける）
+let es = null, yielded = false, winChan = null;
+function connectStream() {
+  if (es) return;
+  yielded = false; $('elsewhere').style.display = 'none'; lastMsg = Date.now();
+  es = new EventSource('/stream?id=' + PAGE_ID);
+  es.onopen = () => $('conn').textContent = '● 1秒更新';
+  es.onerror = () => $('conn').textContent = '切断（再接続中）';
+  es.onmessage = e => render(JSON.parse(e.data));
+}
+function yieldWindow() {   // ほかの窓が開いた：接続を手放して、そのことを表示する
+  if (es) { es.close(); es = null; }
+  yielded = true; $('conn').textContent = '別の窓で表示中';
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  $('offline').style.display = 'none'; $('elsewhere').style.display = 'flex';
+}
+function takeWindow() {    // この窓で使う：接続して、ほかの窓に譲ってもらう
+  connectStream();
+  if (winChan) winChan.postMessage({ t: 'open', id: PAGE_ID });
+}
+try {
+  winChan = new BroadcastChannel('vicu-window' + API);
+  winChan.onmessage = e => {
+    const m = e.data || {};
+    if (m.t === 'open' && m.id !== PAGE_ID) yieldWindow();
+    // 使っていた窓が閉じられた：譲っていた窓が戻る（複数あるときは、少しずらして先に戻った1つが使う）
+    else if (m.t === 'close' && yielded) setTimeout(() => { if (yielded) takeWindow(); }, 100 + Math.random() * 500);
+  };
+  addEventListener('pagehide', () => { if (es) winChan.postMessage({ t: 'close', id: PAGE_ID }); });
+} catch (e) { /* 連絡の仕組みがないブラウザでは、今までどおり全部の窓が接続する */ }
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]') || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || e.metaKey || e.ctrlKey) return;
+  const k = e.key;
+  if (k === ' ') { e.preventDefault(); order({ kind: 'control', paused: !state.paused }); }
+  else if ('1234'.includes(k)) order({ kind: 'control', speed: { 1: 1, 2: 10, 3: 60, 4: 300 }[k] });
+  else if (k === 'a' || k === 'A') { if (state.abx_t_s === null) order({ kind: 'antibiotics' }); else toast('抗菌薬は投与済みです', 'warn'); }
+  else if (k === 'b' || k === 'B') order({ kind: 'bolus', ml: 250, minutes: 10 });
+  else if (k === '?') $('help').showModal();
+  else if ('pPfF'.includes(k)) togglePresent();
+});
+addEventListener('resize', fit);
+fit();
+</script>
+</body>
+</html>
